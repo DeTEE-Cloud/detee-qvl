@@ -1,0 +1,28 @@
+mod bindings;
+
+type Fmspc = [u8; 6];
+
+// TODO: Refactor to get proper error handling
+// Returns 6 bytes of the extracted FMSPC
+pub fn get_fmspc(pem_pck_cert: String) -> Fmspc {
+    use bindings::sgxAttestationGetFmspc;
+    unsafe {
+        let mut fmspc = Fmspc::default();
+        let c_cert = ::std::ffi::CString::new(pem_pck_cert).unwrap();
+        let _ret = sgxAttestationGetFmspc(c_cert.as_ptr(), fmspc.as_mut_ptr());
+        fmspc
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_fmspc_works() {
+        let pem_file = std::fs::read_to_string("test/pckCert.pem").unwrap();
+        let pem_file_trimmed = pem_file.trim().to_string();
+        let fmspc = get_fmspc(pem_file_trimmed);
+        assert_eq!(fmspc, [0u8, 160u8, 103u8, 17u8, 0u8, 0u8]);
+    }
+}
