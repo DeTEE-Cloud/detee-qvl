@@ -1,7 +1,7 @@
 # The Rust crate over Intel SGX Quote Verification Library
 
 Compile the https://gitea.detee.cloud/SGX/SGX-TDX-DCAP-QuoteVerificationLibrary</br>
-To run it do the following steps (replace the path with the real one)
+To run crate tests do the following steps (replace the path with the real one)
 
 ```bash
 QVL_LIB=/path/to/SGX-TDX-DCAP-QuoteVerificationLibrary/Src/build/Release/out/lib
