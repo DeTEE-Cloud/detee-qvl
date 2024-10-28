@@ -10,8 +10,6 @@ pub fn verify_quote_internal(
     tcb_info_json: String,
     qe_identity_json: String,
 ) -> Result<(), QvlError> {
-    //
-
     let quote_size = quote.len() as u32;
     let c_cert = CString::new(pem_pck_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
     let c_inter_cert =
