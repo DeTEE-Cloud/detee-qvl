@@ -1,16 +1,23 @@
+use error::QvlError;
+
 mod bindings;
+
+use bindings::sgxAttestationGetFmspc;
+
+pub mod error;
 
 type Fmspc = [u8; 6];
 
-// TODO: Refactor to get proper error handling
-// Returns 6 bytes of the extracted FMSPC
-pub fn get_fmspc(pem_pck_cert: String) -> Fmspc {
-    use bindings::sgxAttestationGetFmspc;
-    unsafe {
-        let mut fmspc = Fmspc::default();
-        let c_cert = ::std::ffi::CString::new(pem_pck_cert).unwrap();
-        let _ret = sgxAttestationGetFmspc(c_cert.as_ptr(), fmspc.as_mut_ptr());
-        fmspc
+pub fn get_fmspc(pem_pck_cert: String) -> Result<Fmspc, QvlError> {
+    let mut fmspc = Fmspc::default();
+    let c_cert = std::ffi::CString::new(pem_pck_cert).unwrap();
+    let ret = unsafe { sgxAttestationGetFmspc(c_cert.as_ptr(), fmspc.as_mut_ptr()) };
+    match ret {
+        0 => Ok(fmspc),
+        38 => Err(QvlError::FmspcUnsupportedPCKCertFormat),
+        39 => Err(QvlError::FmspcInvalidPCKCert),
+        77 => Err(QvlError::FmspcInvalidParameter),
+        _ => Err(QvlError::UnknownError),
     }
 }
 
