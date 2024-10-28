@@ -3,6 +3,8 @@ use std::fmt::Display;
 
 #[derive(Debug, Clone)]
 pub enum QvlError {
+    CStringError(String),
+
     // FMSPC
     FmspcUnsupportedPCKCertFormat,
     FmspcInvalidPCKCert,
