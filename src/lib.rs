@@ -69,12 +69,12 @@ pub fn get_version() -> String {
 }
 
 pub fn get_enclave_version() -> String {
-    let mut buff_version = String::with_capacity(128);
+    let mut buff_version = vec![0u8; 5];
     unsafe {
         bindings::sgxEnclaveAttestationGetVersion(
             buff_version.as_mut_ptr() as *mut i8,
             buff_version.len() as u64,
         )
     };
-    buff_version
+    String::from_utf8(buff_version).unwrap_or(String::from("0.0.0"))
 }
