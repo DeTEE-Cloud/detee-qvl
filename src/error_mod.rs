@@ -16,6 +16,9 @@ pub enum QvlError {
     QuoteFormatUnsupported,
     QuoteSignatureInvalid,
 
+    QECertificationDataSizeInvalid,
+
+    MissingParameters,
     UnknownError,
 }
 
@@ -36,6 +39,11 @@ impl Display for QvlError {
             Self::QuoteFormatUnsupported => write!(f, "QvlError: QuoteFormatUnsupported"),
             Self::QuoteSignatureInvalid => write!(f, "QvlError: QuoteSignatureInvalid"),
 
+            Self::QECertificationDataSizeInvalid => {
+                write!(f, "QvlError: QECertificationDataSizeInvalid")
+            }
+
+            Self::MissingParameters => write!(f, "QvlError: MissingParameters"),
             _ => write!(f, "QvlError: Unknown error"),
         }
     }

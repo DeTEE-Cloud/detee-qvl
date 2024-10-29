@@ -5,7 +5,8 @@ mod error_mod;
 mod internal;
 
 use bindings::{
-    sgxAttestationGetFmspc, sgxAttestationGetVersion, sgxAttestationVerifyEnclaveReport,
+    sgxAttestationGetFmspc, sgxAttestationGetQECertificationData, sgxAttestationGetVersion,
+    sgxAttestationVerifyEnclaveReport,
 };
 use error_mod::QvlError;
 use internal::verify_quote_internal;
@@ -77,4 +78,75 @@ pub fn get_enclave_version() -> String {
         )
     };
     String::from_utf8(buff_version).unwrap_or(String::from("0.0.0"))
+}
+
+pub fn get_qe_certification_data_size(quote: &[u8]) -> Result<u32, QvlError> {
+    let mut qe_cert_data_size = 0u32;
+    let ret = unsafe {
+        bindings::sgxAttestationGetQECertificationDataSize(
+            quote.as_ptr(),
+            quote.len() as u32,
+            &mut qe_cert_data_size,
+        )
+    };
+    match ret {
+        0 => Ok(qe_cert_data_size),
+        36 => Err(QvlError::MissingParameters),
+        37 => Err(QvlError::QuoteFormatUnsupported),
+
+        all_other => {
+            println!("ret: {}", all_other);
+            Err(QvlError::UnknownError)
+        }
+    }
+}
+
+pub enum QuotingEnclaveCertDataType {
+    PlainPCKID = 1,
+    EncryptedPCKID = 2,
+    PCKCertificate = 3,
+}
+
+pub struct QECertificationData {
+    pub data: Vec<u8>,
+    pub data_type: QuotingEnclaveCertDataType,
+}
+
+pub fn get_qe_certification_data(
+    quote: &[u8],
+    qe_cert_data_size: u32,
+) -> Result<QECertificationData, QvlError> {
+    let mut qe_cert_data_buff = vec![0u8; qe_cert_data_size as usize];
+    let qe_cert_data_type = 0u16;
+
+    let ret = unsafe {
+        sgxAttestationGetQECertificationData(
+            quote.as_ptr(),
+            quote.len() as u32,
+            qe_cert_data_size,
+            qe_cert_data_buff.as_mut_ptr(),
+            qe_cert_data_type as *mut u16,
+        )
+    };
+
+    match ret {
+        0 => Ok(QECertificationData {
+            data: qe_cert_data_buff,
+            data_type: match qe_cert_data_type {
+                1 => QuotingEnclaveCertDataType::PlainPCKID,
+                2 => QuotingEnclaveCertDataType::EncryptedPCKID,
+                3 => QuotingEnclaveCertDataType::PCKCertificate,
+                _ => return Err(QvlError::UnknownError),
+            },
+        }),
+
+        36 => Err(QvlError::MissingParameters),
+        37 => Err(QvlError::QuoteFormatUnsupported),
+        52 => Err(QvlError::QECertificationDataSizeInvalid),
+
+        all_other => {
+            println!("ret: {}", all_other);
+            Err(QvlError::UnknownError)
+        }
+    }
 }
