@@ -33,6 +33,8 @@ pub fn verify_quote_internal(
 
     match ret {
         0 => Ok(()),
+        37 => Err(QvlError::QuoteFormatUnsupported),
+        57 => Err(QvlError::QuoteSignatureInvalid),
         // TODO: handle all possible errors
         all_other => {
             println!("ret: {}", all_other);

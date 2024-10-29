@@ -13,6 +13,9 @@ pub enum QvlError {
     ReportUnsupportedFormat,
     IdentityUnsupportedFormat,
 
+    QuoteFormatUnsupported,
+    QuoteSignatureInvalid,
+
     UnknownError,
 }
 
@@ -29,6 +32,9 @@ impl Display for QvlError {
 
             Self::ReportUnsupportedFormat => write!(f, "QvlError: ReportUnsupportedFormat"),
             Self::IdentityUnsupportedFormat => write!(f, "QvlError: IdentityUnsupportedFormat"),
+
+            Self::QuoteFormatUnsupported => write!(f, "QvlError: QuoteFormatUnsupported"),
+            Self::QuoteSignatureInvalid => write!(f, "QvlError: QuoteSignatureInvalid"),
 
             _ => write!(f, "QvlError: Unknown error"),
         }
