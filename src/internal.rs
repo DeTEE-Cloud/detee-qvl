@@ -1,4 +1,4 @@
-use crate::error_mod::QvlError;
+use crate::error::{QvlError, QvlStatus};
 use std::ffi::CString;
 
 use crate::bindings::sgxAttestationVerifyQuote;
@@ -33,12 +33,6 @@ pub fn verify_quote_internal(
 
     match ret {
         0 => Ok(()),
-        37 => Err(QvlError::QuoteFormatUnsupported),
-        57 => Err(QvlError::QuoteSignatureInvalid),
-        // TODO: handle all possible errors
-        all_other => {
-            println!("ret: {}", all_other);
-            Err(QvlError::UnknownError)
-        }
+        _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }

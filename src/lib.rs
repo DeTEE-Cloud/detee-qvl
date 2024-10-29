@@ -1,7 +1,7 @@
 use std::ffi::{c_char, CStr, CString};
 
 mod bindings;
-mod error_mod;
+mod error;
 mod internal;
 
 use bindings::{
@@ -9,7 +9,7 @@ use bindings::{
     sgxAttestationVerifyEnclaveReport, sgxAttestationVerifyPCKCertificate,
     sgxAttestationVerifyTCBInfo, time_t,
 };
-use error_mod::QvlError;
+use error::{QvlError, QvlStatus};
 use internal::verify_quote_internal;
 
 type Fmspc = [u8; 6];
@@ -20,10 +20,7 @@ pub fn get_fmspc(pem_pck_cert: String) -> Result<Fmspc, QvlError> {
     let ret = unsafe { sgxAttestationGetFmspc(c_cert.as_ptr(), fmspc.as_mut_ptr()) };
     match ret {
         0 => Ok(fmspc),
-        38 => Err(QvlError::FmspcUnsupportedPCKCertFormat),
-        39 => Err(QvlError::FmspcInvalidPCKCert),
-        77 => Err(QvlError::InvalidParameter),
-        _ => Err(QvlError::UnknownError),
+        _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }
 
@@ -54,14 +51,7 @@ pub fn verify_enclave_report(
 
     match ret {
         0 => Ok(()),
-        61 => Err(QvlError::ReportUnsupportedFormat),
-        62 => Err(QvlError::IdentityUnsupportedFormat),
-
-        // TODO: handle all possible errors
-        all_other => {
-            println!("ret: {}", all_other);
-            Err(QvlError::UnknownError)
-        }
+        _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }
 
@@ -92,13 +82,7 @@ pub fn get_qe_certification_data_size(quote: &[u8]) -> Result<u32, QvlError> {
     };
     match ret {
         0 => Ok(qe_cert_data_size),
-        36 => Err(QvlError::MissingParameters),
-        37 => Err(QvlError::QuoteFormatUnsupported),
-
-        all_other => {
-            println!("ret: {}", all_other);
-            Err(QvlError::UnknownError)
-        }
+        _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }
 
@@ -141,14 +125,7 @@ pub fn get_qe_certification_data(
             },
         }),
 
-        36 => Err(QvlError::MissingParameters),
-        37 => Err(QvlError::QuoteFormatUnsupported),
-        52 => Err(QvlError::QECertificationDataSizeInvalid),
-
-        all_other => {
-            println!("ret: {}", all_other);
-            Err(QvlError::UnknownError)
-        }
+        _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }
 
@@ -180,25 +157,7 @@ pub fn verify_pck_certificate(
 
     match ret {
         0 => Ok(()),
-        1 => Err(QvlError::UnsupportedCertFormat),
-        3..=5 => Err(QvlError::RootCAInvalid), // root CA
-        8..=10 => Err(QvlError::IntermediateCAInvalid), // Intermediate CA
-        11 => Err(QvlError::IntermediateCARevoked),
-        13..=15 => Err(QvlError::ProvisioningCertKeyInvalid), // Provisioning Cert Key
-        16 => Err(QvlError::ProvisioningCertKeyRevoked),      // Provisioning Cert Key (compromised)
-        17 => Err(QvlError::TrustedRootCAInvalid),            // STATUS_TRUSTED_ROOT_CA_INVALID
-        18 => Err(QvlError::ProvisioningCertKeyChainUntrusted), // STATUS_SGX_PCK_CERT_CHAIN_UNTRUSTED
-        28 => Err(QvlError::CertRevocationListUnsupportedFormat), // STATUS_SGX_CRL_UNSUPPORTED_FORMAT
-        29..=32 => Err(QvlError::CertRevocationListInvalid),      // STATUS_SGX_CRL_INVALID
-        77 => Err(QvlError::InvalidParameter),
-
-        78 => Err(QvlError::ProvisioningCertKeyChainExpired), // STATUS_SGX_PCK_CERT_CHAIN_EXPIRED
-        79 => Err(QvlError::CertRevocationListExpired),       // STATUS_SGX_CRL_EXPIRED
-
-        all_other => {
-            println!("ret: {}", all_other);
-            Err(QvlError::UnknownError)
-        }
+        _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }
 
@@ -230,27 +189,6 @@ pub fn verify_tcb_info(
 
     match ret {
         0 => Ok(()),
-        1 => Err(QvlError::UnsupportedCertFormat),
-        3..=5 => Err(QvlError::RootCAInvalid), // STATUS_SGX_ROOT_CA_INVALID{_EXTENSIONS, _ISSUER}
-        8..=10 => Err(QvlError::IntermediateCAInvalid), // Intermediate CA
-        11 => Err(QvlError::IntermediateCARevoked),
-        17 => Err(QvlError::TrustedRootCAInvalid), // STATUS_TRUSTED_ROOT_CA_INVALID
-        18 => Err(QvlError::ProvisioningCertKeyChainUntrusted), // STATUS_SGX_PCK_CERT_CHAIN_UNTRUSTED
-
-        20 => Err(QvlError::TrustedComputingBaseInfoInvalid), // STATUS_SGX_TCB_INFO_INVALID
-        21 => Err(QvlError::TrustedComputingBaseInfoInvalidSig), // STATUS_TCB_INFO_INVALID_SIGNATURE
-        28 => Err(QvlError::CertRevocationListUnsupportedFormat), // STATUS_SGX_CRL_UNSUPPORTED_FORMAT
-        29..=32 => Err(QvlError::CertRevocationListInvalid),      // STATUS_SGX_CRL_INVALID
-
-        75 => Err(QvlError::TrustedComputingBaseInfoExpired), // STATUS_SGX_TCB_INFO_EXPIRED
-
-        77 => Err(QvlError::InvalidParameter),
-
-        79 => Err(QvlError::CertRevocationListExpired), // STATUS_SGX_CRL_EXPIRED
-        80 => Err(QvlError::SigningCertChainExpired),   // STATUS_SGX_SIGNING_CERT_CHAIN_EXPIRED
-        all_other => {
-            println!("ret: {}", all_other);
-            Err(QvlError::UnknownError)
-        }
+        _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }
