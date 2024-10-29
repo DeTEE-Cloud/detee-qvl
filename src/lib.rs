@@ -1,10 +1,12 @@
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 
 mod bindings;
 mod error_mod;
 mod internal;
 
-use bindings::{sgxAttestationGetFmspc, sgxAttestationVerifyEnclaveReport};
+use bindings::{
+    sgxAttestationGetFmspc, sgxAttestationGetVersion, sgxAttestationVerifyEnclaveReport,
+};
 use error_mod::QvlError;
 use internal::verify_quote_internal;
 
@@ -59,4 +61,20 @@ pub fn verify_enclave_report(
             Err(QvlError::UnknownError)
         }
     }
+}
+
+pub fn get_version() -> String {
+    let version = unsafe { CStr::from_ptr(sgxAttestationGetVersion()) };
+    version.to_string_lossy().to_string()
+}
+
+pub fn get_enclave_version() -> String {
+    let mut buff_version = String::with_capacity(128);
+    unsafe {
+        bindings::sgxEnclaveAttestationGetVersion(
+            buff_version.as_mut_ptr() as *mut i8,
+            buff_version.len() as u64,
+        )
+    };
+    buff_version
 }
