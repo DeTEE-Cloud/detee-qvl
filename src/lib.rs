@@ -6,7 +6,8 @@ mod internal;
 
 use bindings::{
     sgxAttestationGetFmspc, sgxAttestationGetQECertificationData, sgxAttestationGetVersion,
-    sgxAttestationVerifyEnclaveReport, sgxAttestationVerifyPCKCertificate, time_t,
+    sgxAttestationVerifyEnclaveReport, sgxAttestationVerifyPCKCertificate,
+    sgxAttestationVerifyTCBInfo, time_t,
 };
 use error_mod::QvlError;
 use internal::verify_quote_internal;
@@ -180,21 +181,73 @@ pub fn verify_pck_certificate(
     match ret {
         0 => Ok(()),
         1 => Err(QvlError::UnsupportedCertFormat),
-        8..=11 => Err(QvlError::IntermediateCAInvalid), // Intermediate CA
-        // 8 | 9 | 10 | 11 => Err(QvlError::IntermediateCAInvalid), // Intermediate CA
+        3..=5 => Err(QvlError::RootCAInvalid), // root CA
+        8..=10 => Err(QvlError::IntermediateCAInvalid), // Intermediate CA
+        11 => Err(QvlError::IntermediateCARevoked),
         13..=15 => Err(QvlError::ProvisioningCertKeyInvalid), // Provisioning Cert Key
-        // 13 | 14 | 15 => Err(QvlError::ProvisioningCertKeyInvalid), // Provisioning Cert Key
-        16 => Err(QvlError::ProvisioningCertKeyRevoked), // Provisioning Cert Key (compromised)
-        17 => Err(QvlError::RootCAInvalid),              // STATUS_TRUSTED_ROOT_CA_INVALID
+        16 => Err(QvlError::ProvisioningCertKeyRevoked),      // Provisioning Cert Key (compromised)
+        17 => Err(QvlError::TrustedRootCAInvalid),            // STATUS_TRUSTED_ROOT_CA_INVALID
         18 => Err(QvlError::ProvisioningCertKeyChainUntrusted), // STATUS_SGX_PCK_CERT_CHAIN_UNTRUSTED
         28 => Err(QvlError::CertRevocationListUnsupportedFormat), // STATUS_SGX_CRL_UNSUPPORTED_FORMAT
         29..=32 => Err(QvlError::CertRevocationListInvalid),      // STATUS_SGX_CRL_INVALID
-        // 29 | 30 | 31 | 32 => Err(QvlError::CertRevocationListInvalid), // STATUS_SGX_CRL_INVALID
         77 => Err(QvlError::InvalidParameter),
 
         78 => Err(QvlError::ProvisioningCertKeyChainExpired), // STATUS_SGX_PCK_CERT_CHAIN_EXPIRED
         79 => Err(QvlError::CertRevocationListExpired),       // STATUS_SGX_CRL_EXPIRED
 
+        all_other => {
+            println!("ret: {}", all_other);
+            Err(QvlError::UnknownError)
+        }
+    }
+}
+
+pub fn verify_tcb_info(
+    tcb_info: String,
+    pem_tcb_cert_chain: String,
+    root_ca_crl: String,
+    pem_root_ca_cert: String,
+    exp_check_date: u128,
+) -> Result<(), QvlError> {
+    let c_tcb_info = CString::new(tcb_info).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_pem_tcb_cert_chain =
+        CString::new(pem_tcb_cert_chain).map_err(|e| QvlError::CStringError(e.to_string()))?;
+
+    let c_root_ca_crl =
+        CString::new(root_ca_crl).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_root_cert =
+        CString::new(pem_root_ca_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+
+    let ret = unsafe {
+        sgxAttestationVerifyTCBInfo(
+            c_tcb_info.as_ptr(),
+            c_pem_tcb_cert_chain.as_ptr(),
+            c_root_ca_crl.as_ptr(),
+            c_root_cert.as_ptr(),
+            exp_check_date as *const time_t,
+        )
+    };
+
+    match ret {
+        0 => Ok(()),
+        1 => Err(QvlError::UnsupportedCertFormat),
+        3..=5 => Err(QvlError::RootCAInvalid), // STATUS_SGX_ROOT_CA_INVALID{_EXTENSIONS, _ISSUER}
+        8..=10 => Err(QvlError::IntermediateCAInvalid), // Intermediate CA
+        11 => Err(QvlError::IntermediateCARevoked),
+        17 => Err(QvlError::TrustedRootCAInvalid), // STATUS_TRUSTED_ROOT_CA_INVALID
+        18 => Err(QvlError::ProvisioningCertKeyChainUntrusted), // STATUS_SGX_PCK_CERT_CHAIN_UNTRUSTED
+
+        20 => Err(QvlError::TrustedComputingBaseInfoInvalid), // STATUS_SGX_TCB_INFO_INVALID
+        21 => Err(QvlError::TrustedComputingBaseInfoInvalidSig), // STATUS_TCB_INFO_INVALID_SIGNATURE
+        28 => Err(QvlError::CertRevocationListUnsupportedFormat), // STATUS_SGX_CRL_UNSUPPORTED_FORMAT
+        29..=32 => Err(QvlError::CertRevocationListInvalid),      // STATUS_SGX_CRL_INVALID
+
+        75 => Err(QvlError::TrustedComputingBaseInfoExpired), // STATUS_SGX_TCB_INFO_EXPIRED
+
+        77 => Err(QvlError::InvalidParameter),
+
+        79 => Err(QvlError::CertRevocationListExpired), // STATUS_SGX_CRL_EXPIRED
+        80 => Err(QvlError::SigningCertChainExpired),   // STATUS_SGX_SIGNING_CERT_CHAIN_EXPIRED
         all_other => {
             println!("ret: {}", all_other);
             Err(QvlError::UnknownError)

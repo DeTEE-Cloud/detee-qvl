@@ -7,19 +7,28 @@ pub enum QvlError {
 
     UnsupportedCertFormat, // 1 => STATUS_UNSUPPORTED_CERT_FORMAT
 
-    IntermediateCAInvalid, // 8 | 9 | 10 | 11 => STATUS_INTERMEDIATE_CA_INVALID{_EXTENSIONS, _ISSUER} or REVOKED
+    RootCAInvalid, // 3 | 4 | 5 => STATUS_SGX_ROOT_CA_INVALID{_EXTENSIONS, _ISSUER}
+    IntermediateCAInvalid, // 8 | 9 | 10  => STATUS_INTERMEDIATE_CA_INVALID{_EXTENSIONS, _ISSUER}
+    IntermediateCARevoked, //  11 => STATUS_SGX_INTERMEDIATE_CA_REVOKED
 
     ProvisioningCertKeyInvalid, // 13 |14 | 15 =>  STATUS_SGX_PCK_INVALID{_EXTENSIONS, _ISSUER}
     ProvisioningCertKeyRevoked, // 16 => STATUS_SGX_PCK_REVOKED
 
-    RootCAInvalid,                     // 17 => STATUS_TRUSTED_ROOT_CA_INVALID
+    TrustedRootCAInvalid,              // 17 => STATUS_TRUSTED_ROOT_CA_INVALID
     ProvisioningCertKeyChainUntrusted, // 18 => STATUS_SGX_PCK_CERT_CHAIN_UNTRUSTED
+
+    TrustedComputingBaseInfoInvalid, // 20 => STATUS_SGX_TCB_INFO_INVALID
+    TrustedComputingBaseInfoInvalidSig, // 21 => STATUS_SGX_TCB_INFO_INVALID_SIGNATURE
 
     CertRevocationListUnsupportedFormat, // 28 => STATUS_SGX_CRL_UNSUPPORTED_FORMAT
     CertRevocationListInvalid, // 29 | 30 | 31 | 32 => STATUS_SGX_CRL{_UNKNOWN_ISSUER, _INVALID_EXTENSIONS, _INVALID_SIGNATURE}
 
+    TrustedComputingBaseInfoExpired, //  75 => STATUS_SGX_TCB_INFO_EXPIRED
+
     ProvisioningCertKeyChainExpired, // 78 => STATUS_SGX_PCK_CERT_CHAIN_EXPIRED
     CertRevocationListExpired,       // 79 => STATUS_SGX_CRL_EXPIRED
+
+    SigningCertChainExpired, // 80 => STATUS_SGX_SIGNING_CERT_CHAIN_EXPIRED
 
     // FMSPC
     FmspcUnsupportedPCKCertFormat,
