@@ -4,7 +4,7 @@ mod bindings;
 mod error_mod;
 mod internal;
 
-use bindings::sgxAttestationGetFmspc;
+use bindings::{sgxAttestationGetFmspc, sgxAttestationVerifyEnclaveReport};
 use error_mod::QvlError;
 use internal::verify_quote_internal;
 
@@ -37,4 +37,26 @@ pub fn verify_quote(
         tcb_info_json,
         qe_identity_json,
     )
+}
+
+pub fn verify_enclave_report(
+    enclave_report: &[u8],
+    enclave_identity: String,
+) -> Result<(), QvlError> {
+    let c_ident =
+        CString::new(enclave_identity).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let ret =
+        unsafe { sgxAttestationVerifyEnclaveReport(enclave_report.as_ptr(), c_ident.as_ptr()) };
+
+    match ret {
+        0 => Ok(()),
+        61 => Err(QvlError::ReportUnsupportedFormat),
+        62 => Err(QvlError::IdentityUnsupportedFormat),
+
+        // TODO: handle all possible errors
+        all_other => {
+            println!("ret: {}", all_other);
+            Err(QvlError::UnknownError)
+        }
+    }
 }

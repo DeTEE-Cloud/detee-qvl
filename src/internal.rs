@@ -33,6 +33,7 @@ pub fn verify_quote_internal(
 
     match ret {
         0 => Ok(()),
+        // TODO: handle all possible errors
         all_other => {
             println!("ret: {}", all_other);
             Err(QvlError::UnknownError)
