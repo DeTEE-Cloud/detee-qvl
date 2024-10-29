@@ -1,4 +1,4 @@
-use std::ffi::{CStr, CString};
+use std::ffi::{c_char, CStr, CString};
 
 mod bindings;
 mod error_mod;
@@ -6,7 +6,7 @@ mod internal;
 
 use bindings::{
     sgxAttestationGetFmspc, sgxAttestationGetQECertificationData, sgxAttestationGetVersion,
-    sgxAttestationVerifyEnclaveReport,
+    sgxAttestationVerifyEnclaveReport, sgxAttestationVerifyPCKCertificate, time_t,
 };
 use error_mod::QvlError;
 use internal::verify_quote_internal;
@@ -21,7 +21,7 @@ pub fn get_fmspc(pem_pck_cert: String) -> Result<Fmspc, QvlError> {
         0 => Ok(fmspc),
         38 => Err(QvlError::FmspcUnsupportedPCKCertFormat),
         39 => Err(QvlError::FmspcInvalidPCKCert),
-        77 => Err(QvlError::FmspcInvalidParameter),
+        77 => Err(QvlError::InvalidParameter),
         _ => Err(QvlError::UnknownError),
     }
 }
@@ -143,6 +143,57 @@ pub fn get_qe_certification_data(
         36 => Err(QvlError::MissingParameters),
         37 => Err(QvlError::QuoteFormatUnsupported),
         52 => Err(QvlError::QECertificationDataSizeInvalid),
+
+        all_other => {
+            println!("ret: {}", all_other);
+            Err(QvlError::UnknownError)
+        }
+    }
+}
+
+pub fn verify_pck_certificate(
+    pem_pck_cert: String,
+    crls: Vec<String>,
+    pem_root_ca_cert: String,
+    exp_check_date: u128,
+) -> Result<(), QvlError> {
+    let c_cert = CString::new(pem_pck_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_crl = crls
+        .iter()
+        .map(|data| CString::new(data.as_str()).map_err(|e| QvlError::CStringError(e.to_string())))
+        .collect::<Result<Vec<CString>, QvlError>>()?
+        .iter()
+        .map(|c| c.as_ptr())
+        .collect::<Vec<*const c_char>>();
+    let c_root_cert =
+        CString::new(pem_root_ca_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+
+    let ret = unsafe {
+        sgxAttestationVerifyPCKCertificate(
+            c_cert.as_ptr(),
+            c_crl.as_ptr(),
+            c_root_cert.as_ptr(),
+            exp_check_date as *const time_t,
+        )
+    };
+
+    match ret {
+        0 => Ok(()),
+        1 => Err(QvlError::UnsupportedCertFormat),
+        8..=11 => Err(QvlError::IntermediateCAInvalid), // Intermediate CA
+        // 8 | 9 | 10 | 11 => Err(QvlError::IntermediateCAInvalid), // Intermediate CA
+        13..=15 => Err(QvlError::ProvisioningCertKeyInvalid), // Provisioning Cert Key
+        // 13 | 14 | 15 => Err(QvlError::ProvisioningCertKeyInvalid), // Provisioning Cert Key
+        16 => Err(QvlError::ProvisioningCertKeyRevoked), // Provisioning Cert Key (compromised)
+        17 => Err(QvlError::RootCAInvalid),              // STATUS_TRUSTED_ROOT_CA_INVALID
+        18 => Err(QvlError::ProvisioningCertKeyChainUntrusted), // STATUS_SGX_PCK_CERT_CHAIN_UNTRUSTED
+        28 => Err(QvlError::CertRevocationListUnsupportedFormat), // STATUS_SGX_CRL_UNSUPPORTED_FORMAT
+        29..=32 => Err(QvlError::CertRevocationListInvalid),      // STATUS_SGX_CRL_INVALID
+        // 29 | 30 | 31 | 32 => Err(QvlError::CertRevocationListInvalid), // STATUS_SGX_CRL_INVALID
+        77 => Err(QvlError::InvalidParameter),
+
+        78 => Err(QvlError::ProvisioningCertKeyChainExpired), // STATUS_SGX_PCK_CERT_CHAIN_EXPIRED
+        79 => Err(QvlError::CertRevocationListExpired),       // STATUS_SGX_CRL_EXPIRED
 
         all_other => {
             println!("ret: {}", all_other);
