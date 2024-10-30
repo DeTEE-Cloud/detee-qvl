@@ -224,3 +224,28 @@ pub fn verify_enclave_identity(
         _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }
+
+pub fn verify_pck_revokation_list(
+    crl: String,
+    pem_ca_cert_chain: String,
+    pem_trusted_root_ca_cert: String,
+) -> Result<(), QvlError> {
+    let c_crl = CString::new(crl).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_pem_ca_cert_chain =
+        CString::new(pem_ca_cert_chain).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_pem_trusted_root_ca_cert = CString::new(pem_trusted_root_ca_cert)
+        .map_err(|e| QvlError::CStringError(e.to_string()))?;
+
+    let ret = unsafe {
+        bindings::sgxAttestationVerifyPCKRevocationList(
+            c_crl.as_ptr(),
+            c_pem_ca_cert_chain.as_ptr(),
+            c_pem_trusted_root_ca_cert.as_ptr(),
+        )
+    };
+
+    match ret {
+        0 => Ok(()),
+        _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
+    }
+}
