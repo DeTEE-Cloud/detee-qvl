@@ -249,3 +249,34 @@ pub fn verify_pck_revokation_list(
         _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }
+
+pub fn logging_setup(
+    name: &str,
+    console_log_level: &str,
+    file_log_level: &str,
+    file_name: &str,
+    pattern: &str,
+) {
+    let c_name = CString::new(name).unwrap();
+    let c_console_log_level = CString::new(console_log_level).unwrap();
+    let c_file_log_level = CString::new(file_log_level).unwrap();
+    let c_file_name = CString::new(file_name).unwrap();
+    let c_pattern = CString::new(pattern).unwrap();
+
+    unsafe {
+        bindings::sgxAttestationLoggerSetup(
+            c_name.as_ptr(),
+            c_console_log_level.as_ptr(),
+            c_file_log_level.as_ptr(),
+            c_file_name.as_ptr(),
+            c_pattern.as_ptr(),
+        )
+    }
+}
+
+pub fn logging_custom_field(key: &str, value: &str) {
+    let c_key = CString::new(key).unwrap();
+    let c_value = CString::new(value).unwrap();
+
+    unsafe { bindings::sgxAttestationLoggerSetCustomField(c_key.as_ptr(), c_value.as_ptr()) }
+}
