@@ -6,8 +6,8 @@ mod internal;
 
 use bindings::{
     sgxAttestationGetFmspc, sgxAttestationGetQECertificationData, sgxAttestationGetVersion,
-    sgxAttestationVerifyEnclaveReport, sgxAttestationVerifyPCKCertificate,
-    sgxAttestationVerifyTCBInfo, time_t,
+    sgxAttestationVerifyEnclaveIdentity, sgxAttestationVerifyEnclaveReport,
+    sgxAttestationVerifyPCKCertificate, sgxAttestationVerifyTCBInfo, time_t,
 };
 use error::{QvlError, QvlStatus};
 use internal::verify_quote_internal;
@@ -180,6 +180,38 @@ pub fn verify_tcb_info(
     let ret = unsafe {
         sgxAttestationVerifyTCBInfo(
             c_tcb_info.as_ptr(),
+            c_pem_tcb_cert_chain.as_ptr(),
+            c_root_ca_crl.as_ptr(),
+            c_root_cert.as_ptr(),
+            exp_check_date as *const time_t,
+        )
+    };
+
+    match ret {
+        0 => Ok(()),
+        _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
+    }
+}
+
+pub fn verify_enclave_identity(
+    enc_ident: String,
+    pem_tcb_cert_chain: String,
+    root_ca_crl: String,
+    pem_root_ca_cert: String,
+    exp_check_date: u128,
+) -> Result<(), QvlError> {
+    let c_enc_ident = CString::new(enc_ident).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_pem_tcb_cert_chain =
+        CString::new(pem_tcb_cert_chain).map_err(|e| QvlError::CStringError(e.to_string()))?;
+
+    let c_root_ca_crl =
+        CString::new(root_ca_crl).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_root_cert =
+        CString::new(pem_root_ca_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+
+    let ret = unsafe {
+        sgxAttestationVerifyEnclaveIdentity(
+            c_enc_ident.as_ptr(),
             c_pem_tcb_cert_chain.as_ptr(),
             c_root_ca_crl.as_ptr(),
             c_root_cert.as_ptr(),
