@@ -1,5 +1,3 @@
-use std::error::Error;
-
 use x509_parser::{
     der_parser::{asn1_rs::oid, Oid},
     parse_x509_certificate,
@@ -7,11 +5,15 @@ use x509_parser::{
     prelude::{DistributionPointName, GeneralName, ParsedExtension},
 };
 
+use crate::error::QvlError;
+
 const QUOTE_OID: Oid = oid!(1.2.840 .113741 .1);
 const CRL_OID: Oid = oid!(2.5.29 .31);
 
-pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, Box<dyn Error>> {
-    let certificate = parse_x509_certificate(&certificate_data)?.1;
+pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, QvlError> {
+    let certificate = parse_x509_certificate(&certificate_data)
+        .map_err(|e| QvlError::X509Error(e.into()))?
+        .1;
 
     let cert_exts = certificate.extensions();
 
@@ -25,7 +27,7 @@ pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, 
     Ok(quote)
 }
 
-pub fn parse_certs_string_from_quote(quote: &[u8]) -> Result<Vec<String>, Box<dyn Error>> {
+pub fn parse_certs_string_from_quote(quote: &[u8]) -> Result<Vec<String>, QvlError> {
     const CERT_BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
     const CERT_END: &[u8] = b"-----END CERTIFICATE-----";
 
@@ -37,23 +39,31 @@ pub fn parse_certs_string_from_quote(quote: &[u8]) -> Result<Vec<String>, Box<dy
     ) {
         let certificate = &quote[index + begin_index..index + end_index + 25];
 
-        let string_cert = std::str::from_utf8(certificate)?.to_string();
+        let string_cert = std::str::from_utf8(certificate)
+            .map_err(QvlError::Utf8Error)?
+            .to_string();
         certs.push(string_cert.to_string());
         index += end_index + 25;
     }
     Ok(certs)
 }
 
-pub fn parse_crl(cert_pem_str: String) -> Result<Vec<String>, Box<dyn Error>> {
-    let cert_pem = parse_x509_pem(cert_pem_str.as_bytes())?.1;
-    let cert = cert_pem.parse_x509()?;
+pub fn parse_crl(cert_pem_str: String) -> Result<Vec<String>, QvlError> {
+    let cert_pem = parse_x509_pem(cert_pem_str.as_bytes())
+        .map_err(|e| QvlError::PemDecodeError(e.to_string()))?
+        .1;
+    let cert = cert_pem
+        .parse_x509()
+        .map_err(|e| QvlError::X509Error(e.into()))?;
 
     let exts = cert.extensions();
 
     let crl_ext = exts
         .iter()
         .find(|ext| ext.oid == CRL_OID)
-        .ok_or("could not find certificate revokation list")?;
+        .ok_or(QvlError::CrlExtension(
+            "could not find certificate revokation list".to_string(),
+        ))?;
 
     match crl_ext.parsed_extension() {
         ParsedExtension::CRLDistributionPoints(crl) => Ok(crl
@@ -74,7 +84,7 @@ pub fn parse_crl(cert_pem_str: String) -> Result<Vec<String>, Box<dyn Error>> {
     }
 }
 
-pub fn fetch_tcb_info_from_fmspc(fmspc: [u8; 6]) -> Result<String, Box<dyn Error>> {
+pub fn fetch_tcb_info_from_fmspc(fmspc: [u8; 6]) -> Result<String, QvlError> {
     let url_wothout_fmspc = "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=";
     let hex_string: String = fmspc
         .iter()
@@ -85,18 +95,18 @@ pub fn fetch_tcb_info_from_fmspc(fmspc: [u8; 6]) -> Result<String, Box<dyn Error
     Ok(resp_body)
 }
 
-pub fn fetch_crl_pem(url: String) -> Result<String, Box<dyn Error>> {
+pub fn fetch_crl_pem(url: String) -> Result<String, QvlError> {
     let crl_pem_url = url.replace("&encoding=der", "&encoding=pem");
     let resp = reqwest::blocking::get(&crl_pem_url)?.text()?;
 
     Ok(resp)
 }
 
-pub fn fetch_string(url: String) -> Result<String, Box<dyn Error>> {
+pub fn fetch_string(url: String) -> Result<String, QvlError> {
     Ok(reqwest::blocking::get(&url)?.text()?)
 }
 
-pub fn fetch_qe_identity() -> Result<String, Box<dyn Error>> {
+pub fn fetch_qe_identity() -> Result<String, QvlError> {
     let url = "https://api.trustedservices.intel.com/sgx/certification/v4/qe/identity";
     let resp = reqwest::blocking::get(url)?.text()?;
 

@@ -1,37 +1,46 @@
 use std::error::Error;
 use std::fmt::Display;
+use std::str::Utf8Error;
 
 mod qvl_status_code;
 
 pub use qvl_status_code::QvlStatus;
+use x509_parser::error::X509Error;
 
 #[derive(Debug, Clone)]
 pub enum QvlError {
     CStringError(String),
-    UnknownError,
-    // TODO: manage all other errors
-    OtherError(String),
     QvlStatus(QvlStatus),
+    OtherError(String),
+    UnknownError,
+    Utf8Error(Utf8Error),
+    PemDecodeError(String),
+    X509Error(X509Error),
+    CrlExtension(String),
+    ReqwestError(String),
 }
 
 impl Display for QvlError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self {
             Self::CStringError(err) => write!(f, "QvlError: CStringError({err})"),
-            Self::UnknownError => write!(f, "QvlError: UnknownError"),
-
             Self::QvlStatus(status) => write!(f, "QvlError: QvlStatus({status})"),
-
-            _ => write!(f, "QvlError: OtherError"),
+            Self::OtherError(err) => write!(f, "QvlError: OtherError({err})"),
+            Self::UnknownError => write!(f, "QvlError: UnknownError"),
+            Self::Utf8Error(err) => write!(f, "QvlError: Utf8Error({err})"),
+            Self::PemDecodeError(err) => write!(f, "QvlError: PemDecodeError({err})"),
+            Self::X509Error(err) => write!(f, "QvlError: X509Error({err})"),
+            Self::CrlExtension(err) => write!(f, "QvlError: CrlExtension({err})"),
+            Self::ReqwestError(err) => write!(f, "QvlError: ReqwestError({err})"),
+            // _ => write!(f, "QvlError: OtherError"),
         }
     }
 }
 
 impl Error for QvlError {}
 
-// temporary solution
-impl From<Box<dyn std::error::Error>> for QvlError {
-    fn from(err: Box<dyn std::error::Error>) -> Self {
-        QvlError::OtherError(format!("Error occurred: {}", err))
+impl From<reqwest::Error> for QvlError {
+    fn from(value: reqwest::Error) -> Self {
+        QvlError::ReqwestError(value.to_string())
     }
 }
