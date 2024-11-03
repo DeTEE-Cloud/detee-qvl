@@ -3,6 +3,7 @@ use std::ffi::{c_char, CStr, CString};
 mod bindings;
 mod error;
 mod internal;
+pub mod utils;
 
 use bindings::{
     sgxAttestationGetFmspc, sgxAttestationGetQECertificationData, sgxAttestationGetVersion,

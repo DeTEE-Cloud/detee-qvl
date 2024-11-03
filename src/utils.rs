@@ -1,0 +1,84 @@
+use std::{error::Error, str::FromStr};
+
+use x509_parser::{
+    der_parser::Oid,
+    pem::parse_x509_pem,
+    prelude::{DistributionPointName, GeneralName, ParsedExtension},
+};
+
+pub fn parse_certs_string_from_quote(data: Vec<u8>) -> Result<Vec<String>, Box<dyn Error>> {
+    const CERT_BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
+    const CERT_END: &[u8] = b"-----END CERTIFICATE-----";
+
+    let mut index = 0;
+    let mut certs = Vec::with_capacity(3);
+    while let (Some(begin_index), Some(end_index)) = (
+        data[index..].windows(27).position(|w| w == CERT_BEGIN),
+        data[index..].windows(25).position(|w| w == CERT_END),
+    ) {
+        let certificate = &data[index + begin_index..index + end_index + 25];
+
+        let string_cert = std::str::from_utf8(certificate)?.to_string();
+        certs.push(string_cert.to_string());
+        index += end_index + 25;
+    }
+    Ok(certs)
+}
+
+pub fn parse_crl(cert_pem_str: String) -> Result<Vec<String>, Box<dyn Error>> {
+    let cert_pem = parse_x509_pem(cert_pem_str.as_bytes()).unwrap().1;
+    let cert = cert_pem.parse_x509().unwrap();
+
+    let exts = cert.extensions();
+
+    let crl_oid = Oid::from_str("2.5.29.31").unwrap();
+    let crl_ext = exts.iter().find(|ext| ext.oid == crl_oid).unwrap();
+
+    match crl_ext.parsed_extension() {
+        ParsedExtension::CRLDistributionPoints(crl) => Ok(crl
+            .points
+            .iter()
+            .filter_map(|point| point.distribution_point.as_ref())
+            .filter_map(|dp| match dp {
+                DistributionPointName::FullName(data) => Some(data),
+                _ => None,
+            })
+            .flat_map(|data| data.iter())
+            .filter_map(|name| match name {
+                GeneralName::URI(uri) => Some(uri.to_string()),
+                _ => None,
+            })
+            .collect()),
+        _ => Ok(Vec::new()),
+    }
+}
+
+pub fn fetch_tcb_info_from_fmspc(fmspc: [u8; 6]) -> Result<String, Box<dyn Error>> {
+    let url_wothout_fmspc = "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=";
+    let hex_string: String = fmspc
+        .iter()
+        .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));
+
+    let url = format!("{}{}", url_wothout_fmspc, hex_string);
+    dbg!(&url);
+    let resp_body = reqwest::blocking::get(&url)?.text()?;
+    Ok(resp_body)
+}
+
+pub fn fetch_crl_pem(url: String) -> Result<String, Box<dyn Error>> {
+    let crl_pem_url = url.replace("&encoding=der", "&encoding=pem");
+    let resp = reqwest::blocking::get(&crl_pem_url)?.text()?;
+
+    Ok(resp)
+}
+
+pub fn fetch_string(url: String) -> Result<String, Box<dyn Error>> {
+    Ok(reqwest::blocking::get(&url)?.text()?)
+}
+
+pub fn fetch_qe_identity() -> Result<String, Box<dyn Error>> {
+    let url = "https://api.trustedservices.intel.com/sgx/certification/v4/qe/identity";
+    let resp = reqwest::blocking::get(url)?.text()?;
+
+    Ok(resp)
+}
