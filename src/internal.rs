@@ -32,7 +32,7 @@ pub fn verify_quote_internal(
     };
 
     match ret {
-        0 => Ok(()),
+        0 | 82 => Ok(()), // STATUS_OK | STATUS_TCB_SW_HARDENING_NEEDED
         _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }
