@@ -1,4 +1,4 @@
-use std::{error::Error, str::FromStr};
+use std::error::Error;
 
 use x509_parser::{
     der_parser::{asn1_rs::oid, Oid},
@@ -7,15 +7,17 @@ use x509_parser::{
     prelude::{DistributionPointName, GeneralName, ParsedExtension},
 };
 
+const QUOTE_OID: Oid = oid!(1.2.840 .113741 .1);
+const CRL_OID: Oid = oid!(2.5.29 .31);
+
 pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, Box<dyn Error>> {
     let certificate = parse_x509_certificate(&certificate_data)?.1;
 
     let cert_exts = certificate.extensions();
-    let quote_oid = oid!(1.2.840 .113741 .1);
 
     let quote = cert_exts
         .iter()
-        .find(|ext| ext.oid == quote_oid)
+        .find(|ext| ext.oid == QUOTE_OID)
         .unwrap()
         .value
         .to_vec();
@@ -23,17 +25,17 @@ pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, 
     Ok(quote)
 }
 
-pub fn parse_certs_string_from_quote(data: Vec<u8>) -> Result<Vec<String>, Box<dyn Error>> {
+pub fn parse_certs_string_from_quote(quote: &[u8]) -> Result<Vec<String>, Box<dyn Error>> {
     const CERT_BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
     const CERT_END: &[u8] = b"-----END CERTIFICATE-----";
 
     let mut index = 0;
     let mut certs = Vec::with_capacity(3);
     while let (Some(begin_index), Some(end_index)) = (
-        data[index..].windows(27).position(|w| w == CERT_BEGIN),
-        data[index..].windows(25).position(|w| w == CERT_END),
+        quote[index..].windows(27).position(|w| w == CERT_BEGIN),
+        quote[index..].windows(25).position(|w| w == CERT_END),
     ) {
-        let certificate = &data[index + begin_index..index + end_index + 25];
+        let certificate = &quote[index + begin_index..index + end_index + 25];
 
         let string_cert = std::str::from_utf8(certificate)?.to_string();
         certs.push(string_cert.to_string());
@@ -43,13 +45,15 @@ pub fn parse_certs_string_from_quote(data: Vec<u8>) -> Result<Vec<String>, Box<d
 }
 
 pub fn parse_crl(cert_pem_str: String) -> Result<Vec<String>, Box<dyn Error>> {
-    let cert_pem = parse_x509_pem(cert_pem_str.as_bytes()).unwrap().1;
-    let cert = cert_pem.parse_x509().unwrap();
+    let cert_pem = parse_x509_pem(cert_pem_str.as_bytes())?.1;
+    let cert = cert_pem.parse_x509()?;
 
     let exts = cert.extensions();
 
-    let crl_oid = Oid::from_str("2.5.29.31").unwrap();
-    let crl_ext = exts.iter().find(|ext| ext.oid == crl_oid).unwrap();
+    let crl_ext = exts
+        .iter()
+        .find(|ext| ext.oid == CRL_OID)
+        .ok_or("could not find certificate revokation list")?;
 
     match crl_ext.parsed_extension() {
         ParsedExtension::CRLDistributionPoints(crl) => Ok(crl

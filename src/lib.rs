@@ -12,6 +12,10 @@ use bindings::{
 };
 use error::{QvlError, QvlStatus};
 use internal::verify_quote_internal;
+use utils::{
+    fetch_crl_pem, fetch_qe_identity, fetch_tcb_info_from_fmspc, parse_certs_string_from_quote,
+    parse_crl,
+};
 
 type Fmspc = [u8; 6];
 
@@ -25,13 +29,19 @@ pub fn get_fmspc(pem_pck_cert: String) -> Result<Fmspc, QvlError> {
     }
 }
 
-pub fn verify_quote(
-    quote: &[u8],
-    pem_pck_cert: String,
-    intermediate_crl: String,
-    tcb_info_json: String,
-    qe_identity_json: String,
-) -> Result<(), QvlError> {
+pub fn verify_quote(quote: &[u8]) -> Result<(), QvlError> {
+    let certs = parse_certs_string_from_quote(quote)?;
+
+    let pem_pck_cert = certs[0].clone();
+    let crls_url = parse_crl(pem_pck_cert.clone())?;
+
+    let intermediate_crl = fetch_crl_pem(crls_url[0].clone())?;
+
+    let fmspc = get_fmspc(pem_pck_cert.clone())?;
+    let tcb_info_json = fetch_tcb_info_from_fmspc(fmspc)?;
+
+    let qe_identity_json = fetch_qe_identity()?;
+
     verify_quote_internal(
         quote,
         pem_pck_cert,
