@@ -1,10 +1,27 @@
 use std::{error::Error, str::FromStr};
 
 use x509_parser::{
-    der_parser::Oid,
+    der_parser::{asn1_rs::oid, Oid},
+    parse_x509_certificate,
     pem::parse_x509_pem,
     prelude::{DistributionPointName, GeneralName, ParsedExtension},
 };
+
+pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, Box<dyn Error>> {
+    let certificate = parse_x509_certificate(&certificate_data)?.1;
+
+    let cert_exts = certificate.extensions();
+    let quote_oid = oid!(1.2.840 .113741 .1);
+
+    let quote = cert_exts
+        .iter()
+        .find(|ext| ext.oid == quote_oid)
+        .unwrap()
+        .value
+        .to_vec();
+
+    Ok(quote)
+}
 
 pub fn parse_certs_string_from_quote(data: Vec<u8>) -> Result<Vec<String>, Box<dyn Error>> {
     const CERT_BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
@@ -60,7 +77,6 @@ pub fn fetch_tcb_info_from_fmspc(fmspc: [u8; 6]) -> Result<String, Box<dyn Error
         .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));
 
     let url = format!("{}{}", url_wothout_fmspc, hex_string);
-    dbg!(&url);
     let resp_body = reqwest::blocking::get(&url)?.text()?;
     Ok(resp_body)
 }
