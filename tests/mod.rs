@@ -1,5 +1,6 @@
 use detee_qvl::{
     get_enclave_version,
+    get_qe_certification_data_size,
     get_version,
     utils::parse_quote_from_x509_cert, // verify_enclave_report,
 };
@@ -58,4 +59,14 @@ fn get_version_test() {
 fn get_enclave_version_test() {
     let version = get_enclave_version();
     assert!(version.starts_with("1."));
+}
+
+#[test]
+fn get_qe_certification_data_size_test() {
+    let certificate_data =
+        std::fs::read("tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin").unwrap();
+    let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
+    let result = get_qe_certification_data_size(&quote).unwrap();
+
+    assert_ne!(result, 0);
 }
