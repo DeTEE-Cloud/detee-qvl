@@ -6,9 +6,13 @@ mod internal;
 pub mod utils;
 
 use bindings::{
-    sgxAttestationGetFmspc, sgxAttestationGetQECertificationData, sgxAttestationGetVersion,
-    sgxAttestationVerifyEnclaveIdentity, sgxAttestationVerifyEnclaveReport,
-    sgxAttestationVerifyPCKCertificate, sgxAttestationVerifyTCBInfo, time_t,
+    sgxAttestationGetFmspc,
+    sgxAttestationGetQECertificationData,
+    sgxAttestationGetVersion,
+    sgxAttestationVerifyEnclaveIdentity, // sgxAttestationVerifyEnclaveReport,
+    sgxAttestationVerifyPCKCertificate,
+    sgxAttestationVerifyTCBInfo,
+    time_t,
 };
 use error::{QvlError, QvlStatus};
 use internal::verify_quote_internal;

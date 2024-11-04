@@ -1,8 +1,7 @@
 use detee_qvl::{
     get_enclave_version,
     get_version,
-    utils::parse_quote_from_x509_cert,
-    // verify_enclave_report,
+    utils::parse_quote_from_x509_cert, // verify_enclave_report,
 };
 
 #[test]
@@ -46,3 +45,17 @@ fn verify_enclave_report_test() {
     assert!(result.is_ok());
 }
 */
+
+#[test]
+fn get_version_test() {
+    let version = get_version();
+    assert!(!version.is_empty());
+
+    assert!(version.starts_with("1."));
+}
+
+#[test]
+fn get_enclave_version_test() {
+    let version = get_enclave_version();
+    assert!(version.starts_with("1."));
+}
