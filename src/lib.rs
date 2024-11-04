@@ -51,6 +51,7 @@ pub fn verify_quote(quote: &[u8]) -> Result<(), QvlError> {
     )
 }
 
+/*
 pub fn verify_enclave_report(
     enclave_report: &[u8],
     enclave_identity: String,
@@ -65,6 +66,7 @@ pub fn verify_enclave_report(
         _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }
+*/
 
 pub fn get_version() -> String {
     let version = unsafe { CStr::from_ptr(sgxAttestationGetVersion()) };

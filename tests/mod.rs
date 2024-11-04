@@ -1,4 +1,9 @@
-use detee_qvl::{get_enclave_version, get_version, utils::parse_quote_from_x509_cert};
+use detee_qvl::{
+    get_enclave_version,
+    get_version,
+    utils::parse_quote_from_x509_cert,
+    // verify_enclave_report,
+};
 
 #[test]
 fn get_version_returns_non_empty_string() {
@@ -21,6 +26,23 @@ fn verify_quote_test() {
     let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
 
     let result = detee_qvl::verify_quote(quote.as_slice());
+    assert!(result.is_ok());
+}
+
+/*
+#[test]
+fn verify_enclave_report_test() {
+    let certificate_data =
+        std::fs::read("tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin").unwrap();
+    let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
+
+    let report_body = parse_report_from_quote(&quote).unwrap();
+    let enclave_ident = fetch_qe_identity().unwrap();
+
+    let result = verify_enclave_report(&report_body, enclave_ident);
+
+    dbg!(&result);
 
     assert!(result.is_ok());
 }
+*/

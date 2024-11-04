@@ -10,6 +10,9 @@ use crate::error::QvlError;
 const QUOTE_OID: Oid = oid!(1.2.840 .113741 .1);
 const CRL_OID: Oid = oid!(2.5.29 .31);
 
+const QUOTE_HEADER_SIZE: usize = 48;
+const QUOTE_BODY_SIZE: usize = 336;
+
 pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, QvlError> {
     let certificate = parse_x509_certificate(&certificate_data)
         .map_err(|e| QvlError::X509Error(e.into()))?
@@ -111,4 +114,14 @@ pub fn fetch_qe_identity() -> Result<String, QvlError> {
     let resp = reqwest::blocking::get(url)?.text()?;
 
     Ok(resp)
+}
+
+pub fn parse_report_from_quote(quote: &[u8]) -> Result<Vec<u8>, QvlError> {
+    if quote.len() < QUOTE_HEADER_SIZE + QUOTE_BODY_SIZE {
+        return Err(QvlError::OtherError("quote is too short".to_string()));
+    }
+    // let report_body = &quote[QUOTE_HEADER_SIZE..QUOTE_BODY_SIZE + QUOTE_HEADER_SIZE];
+    let report_body = &quote[QUOTE_HEADER_SIZE..];
+
+    Ok(report_body.to_vec())
 }
