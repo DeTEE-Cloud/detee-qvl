@@ -103,12 +103,15 @@ pub fn get_qe_certification_data_size(quote: &[u8]) -> Result<u32, QvlError> {
     }
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub enum QuotingEnclaveCertDataType {
+    #[default]
     PlainPCKID = 1,
     EncryptedPCKID = 2,
     PCKCertificate = 3,
 }
 
+#[derive(Debug, Default, Clone)]
 pub struct QECertificationData {
     pub data: Vec<u8>,
     pub data_type: QuotingEnclaveCertDataType,
@@ -119,7 +122,7 @@ pub fn get_qe_certification_data(
     qe_cert_data_size: u32,
 ) -> Result<QECertificationData, QvlError> {
     let mut qe_cert_data_buff = vec![0u8; qe_cert_data_size as usize];
-    let qe_cert_data_type = 0u16;
+    let mut qe_cert_data_type = 0u16;
 
     let ret = unsafe {
         sgxAttestationGetQECertificationData(
@@ -127,17 +130,18 @@ pub fn get_qe_certification_data(
             quote.len() as u32,
             qe_cert_data_size,
             qe_cert_data_buff.as_mut_ptr(),
-            qe_cert_data_type as *mut u16,
+            &mut qe_cert_data_type as *mut u16,
         )
     };
 
     match ret {
         0 => Ok(QECertificationData {
-            data: qe_cert_data_buff,
+            data: qe_cert_data_buff.to_vec(),
             data_type: match qe_cert_data_type {
                 1 => QuotingEnclaveCertDataType::PlainPCKID,
                 2 => QuotingEnclaveCertDataType::EncryptedPCKID,
-                3 => QuotingEnclaveCertDataType::PCKCertificate,
+                // I have no idea why this is 5, but it is.
+                3 | 5 => QuotingEnclaveCertDataType::PCKCertificate,
                 _ => return Err(QvlError::UnknownError),
             },
         }),

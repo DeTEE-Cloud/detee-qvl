@@ -1,8 +1,10 @@
 use detee_qvl::{
     get_enclave_version,
+    get_qe_certification_data,
     get_qe_certification_data_size,
     get_version,
-    utils::parse_quote_from_x509_cert, // verify_enclave_report,
+    utils::parse_quote_from_x509_cert,
+    QuotingEnclaveCertDataType, // verify_enclave_report,
 };
 
 #[test]
@@ -69,4 +71,16 @@ fn get_qe_certification_data_size_test() {
     let result = get_qe_certification_data_size(&quote).unwrap();
 
     assert_ne!(result, 0);
+}
+
+#[test]
+fn get_qe_certification_data_test() {
+    let certificate_data =
+        std::fs::read("tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin").unwrap();
+    let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
+    let qe_cert_data_size = get_qe_certification_data_size(&quote.clone()).unwrap();
+    let result = get_qe_certification_data(&quote, qe_cert_data_size);
+
+    assert!(result.is_ok());
+    assert!(result.unwrap().data_type == QuotingEnclaveCertDataType::PCKCertificate);
 }
