@@ -23,7 +23,9 @@ pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, 
     let quote = cert_exts
         .iter()
         .find(|ext| ext.oid == QUOTE_OID)
-        .unwrap()
+        .ok_or(QvlError::X509Error(
+            x509_parser::error::X509Error::InvalidCertificate,
+        ))?
         .value
         .to_vec();
 

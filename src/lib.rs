@@ -88,7 +88,7 @@ pub fn get_enclave_version() -> String {
     String::from_utf8(buff_version).unwrap_or(String::from("0.0.0"))
 }
 
-pub fn get_qe_certification_data_size(quote: &[u8]) -> Result<u32, QvlError> {
+pub fn get_qe_cert_data_size(quote: &[u8]) -> Result<u32, QvlError> {
     let mut qe_cert_data_size = 0u32;
     let ret = unsafe {
         bindings::sgxAttestationGetQECertificationDataSize(
@@ -117,10 +117,8 @@ pub struct QECertificationData {
     pub data_type: QuotingEnclaveCertDataType,
 }
 
-pub fn get_qe_certification_data(
-    quote: &[u8],
-    qe_cert_data_size: u32,
-) -> Result<QECertificationData, QvlError> {
+pub fn get_qe_cert_data(quote: &[u8]) -> Result<QECertificationData, QvlError> {
+    let qe_cert_data_size = get_qe_cert_data_size(quote)?;
     let mut qe_cert_data_buff = vec![0u8; qe_cert_data_size as usize];
     let mut qe_cert_data_type = 0u16;
 
