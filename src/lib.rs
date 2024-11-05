@@ -1,7 +1,7 @@
 use std::ffi::{c_char, CStr, CString};
 
 mod bindings;
-mod error;
+pub mod error;
 mod internal;
 pub mod utils;
 
@@ -13,9 +13,8 @@ use bindings::{
 use error::{QvlError, QvlStatus};
 use internal::verify_quote_internal;
 use utils::{
-    fetch_ca_crl_der_hex, fetch_crl_der_from_cert, fetch_crl_pem, fetch_qe_identity,
-    fetch_root_ca_cert, fetch_tcb_cert_chain, fetch_tcb_info_from_fmspc, parse_crl,
-    split_certs_from_blob,
+    fetch_ca_crl_der_hex, fetch_crl_der_from_cert, fetch_qe_identity, fetch_root_ca_cert,
+    fetch_tcb_cert_chain, fetch_tcb_info_from_fmspc, split_certs_from_blob,
 };
 
 type Fmspc = [u8; 6];
@@ -34,9 +33,7 @@ pub fn verify_quote(quote: &[u8]) -> Result<(), QvlError> {
     let certs = split_certs_from_blob(quote)?;
 
     let pem_pck_cert = certs[0].clone();
-    let crls_url = parse_crl(pem_pck_cert.clone())?;
-
-    let intermediate_crl = fetch_crl_pem(crls_url[0].clone())?;
+    let intermediate_crl = fetch_crl_der_from_cert(pem_pck_cert.clone())?;
 
     let fmspc = get_fmspc(pem_pck_cert.clone())?;
     let tcb_info_json = fetch_tcb_info_from_fmspc(fmspc)?;
