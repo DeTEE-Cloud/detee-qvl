@@ -18,6 +18,7 @@ pub enum QvlError {
     X509Error(X509Error),
     CrlExtension(String),
     ReqwestError(String),
+    // OpenSSLError(String),
 }
 
 impl Display for QvlError {
@@ -32,6 +33,7 @@ impl Display for QvlError {
             Self::X509Error(err) => write!(f, "QvlError: X509Error({err})"),
             Self::CrlExtension(err) => write!(f, "QvlError: CrlExtension({err})"),
             Self::ReqwestError(err) => write!(f, "QvlError: ReqwestError({err})"),
+            // Self::OpenSSLError(err) => write!(f, "QvlError: OpenSSLError({err})"),
             // _ => write!(f, "QvlError: OtherError"),
         }
     }
@@ -42,5 +44,17 @@ impl Error for QvlError {}
 impl From<reqwest::Error> for QvlError {
     fn from(value: reqwest::Error) -> Self {
         QvlError::ReqwestError(value.to_string())
+    }
+}
+
+// impl From<openssl::error::ErrorStack> for QvlError {
+//     fn from(value: openssl::error::ErrorStack) -> Self {
+//         QvlError::OpenSSLError(value.to_string())
+//     }
+// }
+
+impl From<Utf8Error> for QvlError {
+    fn from(value: Utf8Error) -> Self {
+        QvlError::Utf8Error(value)
     }
 }

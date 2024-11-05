@@ -44,9 +44,7 @@ pub fn parse_certs_string_from_quote(quote: &[u8]) -> Result<Vec<String>, QvlErr
     ) {
         let certificate = &quote[index + begin_index..index + end_index + 25];
 
-        let string_cert = std::str::from_utf8(certificate)
-            .map_err(QvlError::Utf8Error)?
-            .to_string();
+        let string_cert = std::str::from_utf8(certificate)?.to_string();
         certs.push(string_cert.to_string());
         index += end_index + 25;
     }
@@ -100,6 +98,33 @@ pub fn fetch_tcb_info_from_fmspc(fmspc: [u8; 6]) -> Result<String, QvlError> {
     Ok(resp_body)
 }
 
+pub fn fetch_crl_pem_from_cert(cert_pem_str: String) -> Result<String, QvlError> {
+    let url = parse_crl(cert_pem_str)?;
+    let crl_pem_url = url[0].replace("&encoding=der", "&encoding=pem");
+    let resp = reqwest::blocking::get(&crl_pem_url)?.text()?;
+    Ok(resp)
+}
+
+pub fn fetch_crl_der_from_cert(cert_pem_str: String) -> Result<String, QvlError> {
+    let url = parse_crl(cert_pem_str)?;
+    let resp = reqwest::blocking::get(&url[0])?.bytes()?;
+    let hex_string: String = resp
+        .iter()
+        .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));
+
+    Ok(hex_string)
+}
+
+pub fn fetch_ca_crl_der_hex(cert_pem_str: String) -> Result<String, QvlError> {
+    let url = parse_crl(cert_pem_str)?;
+    let resp = reqwest::blocking::get(&url[0])?.bytes()?;
+    let hex_string: String = resp
+        .iter()
+        .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));
+
+    Ok(hex_string)
+}
+
 pub fn fetch_crl_pem(url: String) -> Result<String, QvlError> {
     let crl_pem_url = url.replace("&encoding=der", "&encoding=pem");
     let resp = reqwest::blocking::get(&crl_pem_url)?.text()?;
@@ -122,8 +147,12 @@ pub fn parse_report_from_quote(quote: &[u8]) -> Result<Vec<u8>, QvlError> {
     if quote.len() < QUOTE_HEADER_SIZE + QUOTE_BODY_SIZE {
         return Err(QvlError::OtherError("quote is too short".to_string()));
     }
-    // let report_body = &quote[QUOTE_HEADER_SIZE..QUOTE_BODY_SIZE + QUOTE_HEADER_SIZE];
     let report_body = &quote[QUOTE_HEADER_SIZE..];
 
     Ok(report_body.to_vec())
+}
+
+pub fn fetch_root_ca_cert() -> Result<String, QvlError> {
+    let ca_cert = reqwest::blocking::get("https://certificates.trustedservices.intel.com/Intel_SGX_Provisioning_Certification_RootCA.pem")?.text()?;
+    Ok(ca_cert)
 }

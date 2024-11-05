@@ -149,19 +149,20 @@ pub fn get_qe_cert_data(quote: &[u8]) -> Result<QECertificationData, QvlError> {
 }
 
 pub fn verify_pck_certificate(
-    pem_pck_cert: String,
+    pem_cert_chain: String,
     crls: Vec<String>,
     pem_root_ca_cert: String,
     exp_check_date: u128,
 ) -> Result<(), QvlError> {
-    let c_cert = CString::new(pem_pck_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
-    let c_crl = crls
+    let c_cert = CString::new(pem_cert_chain).map_err(|e| QvlError::CStringError(e.to_string()))?;
+
+    let c_strings: Vec<CString> = crls
         .iter()
-        .map(|data| CString::new(data.as_str()).map_err(|e| QvlError::CStringError(e.to_string())))
-        .collect::<Result<Vec<CString>, QvlError>>()?
-        .iter()
-        .map(|c| c.as_ptr())
-        .collect::<Vec<*const c_char>>();
+        .map(|s| CString::new(s.as_str()).map_err(|e| QvlError::CStringError(e.to_string())))
+        .collect::<Result<Vec<CString>, QvlError>>()?;
+
+    let c_crl: Vec<*const c_char> = c_strings.iter().map(|s| s.as_ptr()).collect();
+
     let c_root_cert =
         CString::new(pem_root_ca_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
 
