@@ -224,21 +224,22 @@ pub fn verify_tcb_info(pem_pck_cert: String) -> Result<(), QvlError> {
     }
 }
 
-pub fn verify_enclave_identity(
-    enc_ident: String,
-    pem_tcb_cert_chain: String,
-    root_ca_crl: String,
-    pem_root_ca_cert: String,
-    exp_check_date: u128,
-) -> Result<(), QvlError> {
-    let c_enc_ident = CString::new(enc_ident).map_err(|e| QvlError::CStringError(e.to_string()))?;
+pub fn verify_enclave_identity(pem_tcb_cert_chain: String) -> Result<(), QvlError> {
+    let enc_identity = fetch_qe_identity()?;
+    let root_ca_cert = fetch_root_ca_cert()?;
+    let root_ca_crl = fetch_crl_der_from_cert(root_ca_cert.clone())?;
+
+    let c_enc_ident =
+        CString::new(enc_identity).map_err(|e| QvlError::CStringError(e.to_string()))?;
     let c_pem_tcb_cert_chain =
         CString::new(pem_tcb_cert_chain).map_err(|e| QvlError::CStringError(e.to_string()))?;
 
     let c_root_ca_crl =
         CString::new(root_ca_crl).map_err(|e| QvlError::CStringError(e.to_string()))?;
     let c_root_cert =
-        CString::new(pem_root_ca_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+        CString::new(root_ca_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+
+    let exp_check_date = 0u128; // optional for sw mode
 
     let ret = unsafe {
         sgxAttestationVerifyEnclaveIdentity(

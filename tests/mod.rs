@@ -1,10 +1,7 @@
 use detee_qvl::{
     error::QvlError,
     get_enclave_version, get_fmspc, get_qe_cert_data, get_qe_cert_data_size, get_version,
-    utils::{
-        fetch_crl_der_from_cert, fetch_enclave_identity, fetch_root_ca_cert, fetch_tcb_cert_chain,
-        parse_quote_from_x509_cert, split_certs_from_blob,
-    },
+    utils::{fetch_tcb_cert_chain, parse_quote_from_x509_cert, split_certs_from_blob},
     verify_enclave_identity, verify_pck_certificate, verify_tcb_info, QuotingEnclaveCertDataType,
 };
 
@@ -144,8 +141,6 @@ fn verify_tcb_info_test() {
 
 #[test]
 fn verify_enclave_identity_test() -> Result<(), QvlError> {
-    let enc_identity = fetch_enclave_identity()?;
-
     let certificate_data = std::fs::read(CERTIFICATE_DATA_PATH).unwrap();
     let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
 
@@ -155,18 +150,8 @@ fn verify_enclave_identity_test() -> Result<(), QvlError> {
 
     let fmspc = get_fmspc(pem_pck_cert)?;
     let pem_tcb_cert_chain = fetch_tcb_cert_chain(fmspc)?;
-    let root_ca_cert = fetch_root_ca_cert()?;
-    let root_ca_crl = fetch_crl_der_from_cert(root_ca_cert.clone())?;
 
-    let exp_check_date = 0u128; // optional for sw mode
-
-    let result = verify_enclave_identity(
-        enc_identity,
-        pem_tcb_cert_chain,
-        root_ca_crl,
-        root_ca_cert,
-        exp_check_date,
-    );
+    let result = verify_enclave_identity(pem_tcb_cert_chain);
 
     dbg!(&result);
     assert!(result.is_ok());
