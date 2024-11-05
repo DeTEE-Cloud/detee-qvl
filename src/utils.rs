@@ -182,3 +182,10 @@ pub fn fetch_root_ca_cert() -> Result<String, QvlError> {
     let ca_cert = reqwest::blocking::get("https://certificates.trustedservices.intel.com/Intel_SGX_Provisioning_Certification_RootCA.pem")?.text()?;
     Ok(ca_cert)
 }
+
+pub fn fetch_enclave_identity() -> Result<String, QvlError> {
+    let url = "https://api.trustedservices.intel.com/sgx/certification/v4/qe/identity";
+    let resp = reqwest::blocking::get(url)?.text()?;
+
+    Ok(resp)
+}
