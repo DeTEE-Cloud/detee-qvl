@@ -1,8 +1,13 @@
 use detee_qvl::{
-    get_enclave_version, get_qe_cert_data, get_qe_cert_data_size, get_version,
-    utils::{parse_quote_from_x509_cert, split_certs_from_blob},
-    verify_pck_certificate, QuotingEnclaveCertDataType,
+    get_enclave_version, get_fmspc, get_qe_cert_data, get_qe_cert_data_size, get_version,
+    utils::{
+        fetch_ca_crl_der_hex, fetch_tcb_cert_chain, fetch_tcb_info_from_fmspc,
+        parse_quote_from_x509_cert, split_certs_from_blob,
+    },
+    verify_pck_certificate, verify_tcb_info, QuotingEnclaveCertDataType,
 };
+
+const CERTIFICATE_DATA_PATH: &str = "tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin";
 
 #[test]
 fn get_version_returns_non_empty_string() {
@@ -19,8 +24,7 @@ fn get_enclave_version_returns_non_empty_string() {
 
 #[test]
 fn verify_quote_test() {
-    let certificate_data =
-        std::fs::read("tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin").unwrap();
+    let certificate_data = std::fs::read(CERTIFICATE_DATA_PATH).unwrap();
 
     let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
 
@@ -62,8 +66,7 @@ fn get_enclave_version_test() {
 
 #[test]
 fn get_qe_certification_data_size_test() {
-    let certificate_data =
-        std::fs::read("tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin").unwrap();
+    let certificate_data = std::fs::read(CERTIFICATE_DATA_PATH).unwrap();
     let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
     let result = get_qe_cert_data_size(&quote).unwrap();
 
@@ -114,14 +117,44 @@ fn verify_pck_certificate_test_pem_crl_from_fs() {
 */
 
 #[test]
-fn verify_pck_certificate_test_der_crl() {
-    let certificate_data =
-        std::fs::read("tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin").unwrap();
+fn verify_pck_certificate_test() {
+    let certificate_data = std::fs::read(CERTIFICATE_DATA_PATH).unwrap();
 
     let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
     let certs = split_certs_from_blob(&quote).unwrap();
     let cert_chain = certs.join("\n");
     let result = verify_pck_certificate(cert_chain);
+
+    assert!(result.is_ok());
+}
+
+#[test]
+fn verify_tcb_info_test() {
+    let certificate_data = std::fs::read(CERTIFICATE_DATA_PATH).unwrap();
+    let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
+    let certs = split_certs_from_blob(&quote).unwrap();
+
+    let pem_pck_cert = certs[0].clone();
+
+    let fmspc = get_fmspc(pem_pck_cert).unwrap();
+    let tcb_info = fetch_tcb_info_from_fmspc(fmspc).unwrap();
+
+    let pem_tcb_cert_chain = fetch_tcb_cert_chain(fmspc).unwrap();
+
+    let certs = split_certs_from_blob(pem_tcb_cert_chain.as_bytes()).unwrap();
+    let pem_root_ca_cert = certs[1].clone();
+
+    let root_ca_crl = fetch_ca_crl_der_hex(pem_root_ca_cert.clone()).unwrap();
+
+    let exp_check_date = 0u128; // optional for sw mode
+
+    let result = verify_tcb_info(
+        tcb_info,
+        pem_tcb_cert_chain,
+        root_ca_crl,
+        pem_root_ca_cert,
+        exp_check_date,
+    );
 
     assert!(result.is_ok());
 }

@@ -1,3 +1,4 @@
+use url::form_urlencoded;
 use x509_parser::{
     der_parser::{asn1_rs::oid, Oid},
     parse_x509_certificate,
@@ -87,15 +88,40 @@ pub fn parse_crl(cert_pem_str: String) -> Result<Vec<String>, QvlError> {
     }
 }
 
+pub fn fetch_tcb_cert_chain(fmspc: [u8; 6]) -> Result<String, QvlError> {
+    let url = build_fmspc_url(fmspc);
+    let resp = reqwest::blocking::get(url)?;
+    let header = resp
+        .headers()
+        .get("tcb-info-issuer-chain")
+        .ok_or(QvlError::ReqwestError(
+            "could not find tcb-info-issuer-chain header".to_string(),
+        ))?;
+
+    let pcb_cert_chain = form_urlencoded::parse(header.as_bytes())
+        .last()
+        .ok_or(QvlError::OtherError(
+            "could not parse pcb_cert_chain".to_string(),
+        ))?
+        .0
+        .to_string();
+
+    Ok(pcb_cert_chain)
+}
+
 pub fn fetch_tcb_info_from_fmspc(fmspc: [u8; 6]) -> Result<String, QvlError> {
+    let url = build_fmspc_url(fmspc);
+    let resp_body = reqwest::blocking::get(&url)?.text()?;
+    Ok(resp_body)
+}
+
+fn build_fmspc_url(fmspc: [u8; 6]) -> String {
     let url_wothout_fmspc = "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=";
     let hex_string: String = fmspc
         .iter()
         .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));
 
-    let url = format!("{}{}", url_wothout_fmspc, hex_string);
-    let resp_body = reqwest::blocking::get(&url)?.text()?;
-    Ok(resp_body)
+    format!("{}{}", url_wothout_fmspc, hex_string)
 }
 
 pub fn fetch_crl_pem_from_cert(cert_pem_str: String) -> Result<String, QvlError> {
