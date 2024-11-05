@@ -1,9 +1,6 @@
 use detee_qvl::{
-    get_enclave_version, get_fmspc, get_qe_cert_data, get_qe_cert_data_size, get_version,
-    utils::{
-        fetch_ca_crl_der_hex, fetch_tcb_cert_chain, fetch_tcb_info_from_fmspc,
-        parse_quote_from_x509_cert, split_certs_from_blob,
-    },
+    get_enclave_version, get_qe_cert_data, get_qe_cert_data_size, get_version,
+    utils::{parse_quote_from_x509_cert, split_certs_from_blob},
     verify_pck_certificate, verify_tcb_info, QuotingEnclaveCertDataType,
 };
 
@@ -136,25 +133,7 @@ fn verify_tcb_info_test() {
 
     let pem_pck_cert = certs[0].clone();
 
-    let fmspc = get_fmspc(pem_pck_cert).unwrap();
-    let tcb_info = fetch_tcb_info_from_fmspc(fmspc).unwrap();
-
-    let pem_tcb_cert_chain = fetch_tcb_cert_chain(fmspc).unwrap();
-
-    let certs = split_certs_from_blob(pem_tcb_cert_chain.as_bytes()).unwrap();
-    let pem_root_ca_cert = certs[1].clone();
-
-    let root_ca_crl = fetch_ca_crl_der_hex(pem_root_ca_cert.clone()).unwrap();
-
-    let exp_check_date = 0u128; // optional for sw mode
-
-    let result = verify_tcb_info(
-        tcb_info,
-        pem_tcb_cert_chain,
-        root_ca_crl,
-        pem_root_ca_cert,
-        exp_check_date,
-    );
+    let result = verify_tcb_info(pem_pck_cert);
 
     assert!(result.is_ok());
 }

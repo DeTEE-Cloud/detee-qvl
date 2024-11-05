@@ -14,7 +14,8 @@ use error::{QvlError, QvlStatus};
 use internal::verify_quote_internal;
 use utils::{
     fetch_ca_crl_der_hex, fetch_crl_der_from_cert, fetch_crl_pem, fetch_qe_identity,
-    fetch_root_ca_cert, fetch_tcb_info_from_fmspc, parse_crl, split_certs_from_blob,
+    fetch_root_ca_cert, fetch_tcb_cert_chain, fetch_tcb_info_from_fmspc, parse_crl,
+    split_certs_from_blob,
 };
 
 type Fmspc = [u8; 6];
@@ -188,13 +189,17 @@ pub fn verify_pck_certificate(pem_cert_chain: String) -> Result<(), QvlError> {
     }
 }
 
-pub fn verify_tcb_info(
-    tcb_info: String,
-    pem_tcb_cert_chain: String,
-    root_ca_crl: String,
-    pem_root_ca_cert: String,
-    exp_check_date: u128,
-) -> Result<(), QvlError> {
+pub fn verify_tcb_info(pem_pck_cert: String) -> Result<(), QvlError> {
+    let fmspc = get_fmspc(pem_pck_cert)?;
+    let tcb_info = fetch_tcb_info_from_fmspc(fmspc)?;
+
+    let pem_tcb_cert_chain = fetch_tcb_cert_chain(fmspc)?;
+
+    let tcb_certs = split_certs_from_blob(pem_tcb_cert_chain.as_bytes())?;
+    let pem_root_ca_cert = tcb_certs[1].clone();
+
+    let root_ca_crl = fetch_ca_crl_der_hex(pem_root_ca_cert.clone())?;
+
     let c_tcb_info = CString::new(tcb_info).map_err(|e| QvlError::CStringError(e.to_string()))?;
     let c_pem_tcb_cert_chain =
         CString::new(pem_tcb_cert_chain).map_err(|e| QvlError::CStringError(e.to_string()))?;
@@ -203,6 +208,8 @@ pub fn verify_tcb_info(
         CString::new(root_ca_crl).map_err(|e| QvlError::CStringError(e.to_string()))?;
     let c_root_cert =
         CString::new(pem_root_ca_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+
+    let exp_check_date = 0u128; // optional for sw mode
 
     let ret = unsafe {
         sgxAttestationVerifyTCBInfo(
