@@ -6,19 +6,15 @@ mod internal;
 pub mod utils;
 
 use bindings::{
-    sgxAttestationGetFmspc,
-    sgxAttestationGetQECertificationData,
-    sgxAttestationGetVersion,
-    sgxAttestationVerifyEnclaveIdentity, // sgxAttestationVerifyEnclaveReport,
-    sgxAttestationVerifyPCKCertificate,
-    sgxAttestationVerifyTCBInfo,
-    time_t,
+    sgxAttestationGetFmspc, sgxAttestationGetQECertificationData, sgxAttestationGetVersion,
+    sgxAttestationVerifyEnclaveIdentity, sgxAttestationVerifyPCKCertificate,
+    sgxAttestationVerifyTCBInfo, time_t,
 };
 use error::{QvlError, QvlStatus};
 use internal::verify_quote_internal;
 use utils::{
-    fetch_crl_pem, fetch_qe_identity, fetch_tcb_info_from_fmspc, parse_certs_string_from_quote,
-    parse_crl,
+    fetch_ca_crl_der_hex, fetch_crl_der_from_cert, fetch_crl_pem, fetch_qe_identity,
+    fetch_root_ca_cert, fetch_tcb_info_from_fmspc, parse_crl, split_certs_from_blob,
 };
 
 type Fmspc = [u8; 6];
@@ -34,7 +30,7 @@ pub fn get_fmspc(pem_pck_cert: String) -> Result<Fmspc, QvlError> {
 }
 
 pub fn verify_quote(quote: &[u8]) -> Result<(), QvlError> {
-    let certs = parse_certs_string_from_quote(quote)?;
+    let certs = split_certs_from_blob(quote)?;
 
     let pem_pck_cert = certs[0].clone();
     let crls_url = parse_crl(pem_pck_cert.clone())?;
@@ -148,12 +144,21 @@ pub fn get_qe_cert_data(quote: &[u8]) -> Result<QECertificationData, QvlError> {
     }
 }
 
-pub fn verify_pck_certificate(
-    pem_cert_chain: String,
-    crls: Vec<String>,
-    pem_root_ca_cert: String,
-    exp_check_date: u128,
-) -> Result<(), QvlError> {
+pub fn verify_pck_certificate(pem_cert_chain: String) -> Result<(), QvlError> {
+    let pem_root_ca_cert = fetch_root_ca_cert()?;
+    let certs = split_certs_from_blob(pem_cert_chain.as_bytes())?;
+
+    if certs.len() < 3 {
+        return Err(QvlError::CertificateChainError(
+            "Certificate chain is too short".to_string(),
+        ));
+    }
+
+    let pck_cert_crl = fetch_crl_der_from_cert(certs[0].clone())?;
+    let ca_crl = fetch_ca_crl_der_hex(certs[2].clone())?;
+
+    let crls = [ca_crl, pck_cert_crl];
+
     let c_cert = CString::new(pem_cert_chain).map_err(|e| QvlError::CStringError(e.to_string()))?;
 
     let c_strings: Vec<CString> = crls
@@ -165,6 +170,8 @@ pub fn verify_pck_certificate(
 
     let c_root_cert =
         CString::new(pem_root_ca_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+
+    let exp_check_date = 0u128; // optional for sw mode
 
     let ret = unsafe {
         sgxAttestationVerifyPCKCertificate(

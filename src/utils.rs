@@ -13,6 +13,9 @@ const CRL_OID: Oid = oid!(2.5.29 .31);
 const QUOTE_HEADER_SIZE: usize = 48;
 const QUOTE_BODY_SIZE: usize = 336;
 
+const CERT_BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
+const CERT_END: &[u8] = b"-----END CERTIFICATE-----";
+
 pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, QvlError> {
     let certificate = parse_x509_certificate(&certificate_data)
         .map_err(|e| QvlError::X509Error(e.into()))?
@@ -32,10 +35,7 @@ pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, 
     Ok(quote)
 }
 
-pub fn parse_certs_string_from_quote(quote: &[u8]) -> Result<Vec<String>, QvlError> {
-    const CERT_BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
-    const CERT_END: &[u8] = b"-----END CERTIFICATE-----";
-
+pub fn split_certs_from_blob(quote: &[u8]) -> Result<Vec<String>, QvlError> {
     let mut index = 0;
     let mut certs = Vec::with_capacity(3);
     while let (Some(begin_index), Some(end_index)) = (

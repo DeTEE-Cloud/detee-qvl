@@ -1,14 +1,7 @@
 use detee_qvl::{
-    get_enclave_version,
-    get_qe_cert_data,
-    get_qe_cert_data_size,
-    get_version,
-    utils::{
-        fetch_ca_crl_der_hex, fetch_crl_der_from_cert, fetch_root_ca_cert,
-        parse_certs_string_from_quote, parse_quote_from_x509_cert,
-    },
-    verify_pck_certificate,
-    QuotingEnclaveCertDataType, // verify_enclave_report,
+    get_enclave_version, get_qe_cert_data, get_qe_cert_data_size, get_version,
+    utils::{parse_quote_from_x509_cert, split_certs_from_blob},
+    verify_pck_certificate, QuotingEnclaveCertDataType,
 };
 
 #[test]
@@ -89,6 +82,8 @@ fn get_qe_certification_data_test() {
     assert!(result.unwrap().data_type == QuotingEnclaveCertDataType::PCKCertificate);
 }
 
+/*
+// cant test directly with pem files
 #[test]
 fn verify_pck_certificate_test_pem_crl_from_fs() {
     let certificate_data =
@@ -96,7 +91,7 @@ fn verify_pck_certificate_test_pem_crl_from_fs() {
 
     let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
 
-    let certs = parse_certs_string_from_quote(&quote).unwrap();
+    let certs = split_certs_from_blob(&quote).unwrap();
 
     let cert_chain = certs.join("\n");
 
@@ -109,13 +104,14 @@ fn verify_pck_certificate_test_pem_crl_from_fs() {
 
     let result = verify_pck_certificate(
         cert_chain,
-        vec![ca_crl, pck_cert_crl],
-        root_ca_cert,
-        exp_check_date,
+        // vec![ca_crl, pck_cert_crl],
+        // root_ca_cert,
+        // exp_check_date,
     );
 
     assert!(result.is_ok());
 }
+*/
 
 #[test]
 fn verify_pck_certificate_test_der_crl() {
@@ -123,24 +119,9 @@ fn verify_pck_certificate_test_der_crl() {
         std::fs::read("tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin").unwrap();
 
     let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
-
-    let certs = parse_certs_string_from_quote(&quote).unwrap();
-
+    let certs = split_certs_from_blob(&quote).unwrap();
     let cert_chain = certs.join("\n");
-
-    let root_ca_cert = fetch_root_ca_cert().unwrap();
-
-    let pck_cert_crl = fetch_crl_der_from_cert(certs[0].clone()).unwrap();
-    let ca_crl = fetch_ca_crl_der_hex(certs[2].clone()).unwrap();
-
-    let exp_check_date = 0u128;
-
-    let result = verify_pck_certificate(
-        cert_chain,
-        vec![ca_crl, pck_cert_crl],
-        root_ca_cert,
-        exp_check_date,
-    );
+    let result = verify_pck_certificate(cert_chain);
 
     assert!(result.is_ok());
 }
