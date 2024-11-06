@@ -182,3 +182,13 @@ pub fn fetch_root_ca_cert() -> Result<String, QvlError> {
     let ca_cert = reqwest::blocking::get("https://certificates.trustedservices.intel.com/Intel_SGX_Provisioning_Certification_RootCA.pem")?.text()?;
     Ok(ca_cert)
 }
+
+pub fn fetch_root_ca_crl_der_hex() -> Result<String, QvlError> {
+    let url = "https://certificates.trustedservices.intel.com/IntelSGXRootCA.der";
+    let resp = reqwest::blocking::get(url)?.bytes()?;
+    let hex_string: String = resp
+        .iter()
+        .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));
+
+    Ok(hex_string)
+}

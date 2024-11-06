@@ -1,8 +1,12 @@
 use detee_qvl::{
     error::QvlError,
     get_enclave_version, get_fmspc, get_qe_cert_data, get_qe_cert_data_size, get_version,
-    utils::{fetch_tcb_cert_chain, parse_quote_from_x509_cert, split_certs_from_blob},
-    verify_enclave_identity, verify_pck_certificate, verify_tcb_info, QuotingEnclaveCertDataType,
+    utils::{
+        fetch_root_ca_cert, fetch_root_ca_crl_der_hex, fetch_tcb_cert_chain,
+        parse_quote_from_x509_cert, split_certs_from_blob,
+    },
+    verify_enclave_identity, verify_pck_certificate, verify_pck_revokation_list, verify_tcb_info,
+    QuotingEnclaveCertDataType,
 };
 
 const CERTIFICATE_DATA_PATH: &str = "tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin";
@@ -156,5 +160,15 @@ fn verify_enclave_identity_test() -> Result<(), QvlError> {
     dbg!(&result);
     assert!(result.is_ok());
 
+    Ok(())
+}
+
+#[test]
+fn verify_pck_revokation_list_test() -> Result<(), QvlError> {
+    let crl = fetch_root_ca_crl_der_hex()?;
+    let pem_ca_cert = fetch_root_ca_cert()?;
+    let result = verify_pck_revokation_list(crl, pem_ca_cert.clone(), pem_ca_cert);
+
+    assert!(result.is_ok());
     Ok(())
 }
