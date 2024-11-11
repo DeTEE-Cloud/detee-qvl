@@ -17,6 +17,10 @@ use utils::{
     fetch_tcb_cert_chain, fetch_tcb_info_from_fmspc, split_certs_from_blob,
 };
 
+// TODO: Implement caching for all the data that is fetched from intel.
+// TODO: remove blocking from reqwest calls by implementing tokio runtime.
+// TODO: refactor utils to make it less messy.
+
 type Fmspc = [u8; 6];
 
 pub fn get_fmspc(pem_pck_cert: String) -> Result<Fmspc, QvlError> {
