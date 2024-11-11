@@ -2,8 +2,12 @@ use std::ffi::{c_char, CStr, CString};
 
 mod bindings;
 pub mod error;
-mod internal;
+mod qvl;
 pub mod utils;
+
+pub mod internal {
+    pub use crate::qvl::internal::*;
+}
 
 use bindings::{
     sgxAttestationGetFmspc, sgxAttestationGetQECertificationData, sgxAttestationGetVersion,
