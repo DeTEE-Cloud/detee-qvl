@@ -1,3 +1,9 @@
+use std::{collections::HashMap, sync::Mutex};
+
+use chrono::DateTime;
+use chrono::{Duration, Utc};
+use lazy_static::lazy_static;
+use reqwest::header::HeaderMap;
 use url::form_urlencoded;
 use x509_parser::{
     der_parser::{asn1_rs::oid, Oid},
@@ -13,6 +19,71 @@ const ROOT_CA_URL: &str = "https://certificates.trustedservices.intel.com/Intel_
 const ROOT_CRL_URL: &str = "https://certificates.trustedservices.intel.com/IntelSGXRootCA.der";
 const FMSPC_PREFIX_URL: &str =
     "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=";
+
+type CacheType = Mutex<HashMap<String, (Vec<u8>, DateTime<Utc>)>>;
+type HeaderCacheType = Mutex<HashMap<String, (Vec<u8>, HeaderMap, DateTime<Utc>)>>;
+
+lazy_static! {
+    static ref CACHE: CacheType = {
+        let cache = Mutex::new(HashMap::new());
+        let _ = fetch_and_cache(QE_IDENT_URL, &cache);
+        let _ = fetch_and_cache(ROOT_CA_URL, &cache);
+        let _ = fetch_and_cache(ROOT_CRL_URL, &cache);
+        cache
+    };
+    static ref HEADER_CACHE: HeaderCacheType = {
+        /*
+         * TODO: fetch all fmtpc urls and cache them
+         *  https://api.trustedservices.intel.com/sgx/certification/v4/fmspcs
+         */
+
+        Mutex::new(HashMap::new())
+    };
+}
+pub fn fetch_data_with_cache(url: &str) -> Result<Vec<u8>, QvlError> {
+    let cache = CACHE.lock().unwrap();
+    if let Some((cached_data, timestamp)) = cache.get(url) {
+        if Utc::now().signed_duration_since(*timestamp) < Duration::days(1) {
+            return Ok(cached_data.clone());
+        }
+    }
+    drop(cache);
+
+    fetch_and_cache(url, &CACHE)?;
+    let cache = CACHE.lock().unwrap();
+    let (cached_data, _) = cache.get(url).unwrap();
+    Ok(cached_data.clone())
+}
+
+fn fetch_and_cache(url: &str, cache: &CacheType) -> Result<(), QvlError> {
+    let data = reqwest::blocking::get(url)?.bytes()?.to_vec();
+    cache
+        .lock()
+        .unwrap()
+        .insert(url.to_string(), (data, Utc::now()));
+    Ok(())
+}
+
+pub fn fetch_data_with_headers(url: &str) -> Result<(Vec<u8>, HeaderMap), QvlError> {
+    let cache = HEADER_CACHE.lock().unwrap();
+    if let Some((cached_data, cached_headers, timestamp)) = cache.get(url) {
+        if Utc::now().signed_duration_since(*timestamp) < Duration::days(1) {
+            return Ok((cached_data.clone(), cached_headers.clone()));
+        }
+    }
+    drop(cache);
+
+    let response = reqwest::blocking::get(url)?;
+    let headers = response.headers().clone();
+    let data = response.bytes()?.to_vec();
+
+    HEADER_CACHE
+        .lock()
+        .unwrap()
+        .insert(url.to_string(), (data.clone(), headers.clone(), Utc::now()));
+
+    Ok((data, headers))
+}
 
 pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, QvlError> {
     let certificate = parse_x509_certificate(&certificate_data)
@@ -95,9 +166,8 @@ pub fn parse_crl(cert_pem_str: String) -> Result<Vec<String>, QvlError> {
 
 pub fn fetch_tcb_cert_chain(fmspc: [u8; 6]) -> Result<String, QvlError> {
     let url = build_fmspc_url(fmspc);
-    let resp = reqwest::blocking::get(url)?;
-    let header = resp
-        .headers()
+    let headers = fetch_data_with_headers(&url)?.1;
+    let header = headers
         .get("tcb-info-issuer-chain")
         .ok_or(QvlError::ReqwestError(
             "could not find tcb-info-issuer-chain header".to_string(),
@@ -116,7 +186,7 @@ pub fn fetch_tcb_cert_chain(fmspc: [u8; 6]) -> Result<String, QvlError> {
 
 pub fn fetch_tcb_info_from_fmspc(fmspc: [u8; 6]) -> Result<String, QvlError> {
     let url = build_fmspc_url(fmspc);
-    let resp_body = reqwest::blocking::get(&url)?.text()?;
+    let resp_body = String::from_utf8(fetch_data_with_headers(&url)?.0).unwrap();
     Ok(resp_body)
 }
 
@@ -131,13 +201,14 @@ fn build_fmspc_url(fmspc: [u8; 6]) -> String {
 pub fn fetch_crl_pem_from_cert(cert_pem_str: String) -> Result<String, QvlError> {
     let url = parse_crl(cert_pem_str)?;
     let crl_pem_url = url[0].replace("&encoding=der", "&encoding=pem");
-    let resp = reqwest::blocking::get(&crl_pem_url)?.text()?;
+
+    let resp = String::from_utf8(fetch_data_with_cache(&crl_pem_url)?).unwrap();
     Ok(resp)
 }
 
 pub fn fetch_crl_der_from_cert(cert_pem_str: String) -> Result<String, QvlError> {
     let url = parse_crl(cert_pem_str)?;
-    let resp = reqwest::blocking::get(&url[0])?.bytes()?;
+    let resp = fetch_data_with_cache(&url[0])?;
     let hex_string: String = resp
         .iter()
         .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));
@@ -146,18 +217,18 @@ pub fn fetch_crl_der_from_cert(cert_pem_str: String) -> Result<String, QvlError>
 }
 
 pub fn fetch_qe_identity() -> Result<String, QvlError> {
-    let resp = reqwest::blocking::get(QE_IDENT_URL)?.text()?;
+    let resp = String::from_utf8(fetch_data_with_cache(QE_IDENT_URL)?).unwrap();
 
     Ok(resp)
 }
 
 pub fn fetch_root_ca_cert() -> Result<String, QvlError> {
-    let ca_cert = reqwest::blocking::get(ROOT_CA_URL)?.text()?;
+    let ca_cert = String::from_utf8(fetch_data_with_cache(ROOT_CA_URL)?).unwrap();
     Ok(ca_cert)
 }
 
 pub fn fetch_root_ca_crl_der_hex() -> Result<String, QvlError> {
-    let resp = reqwest::blocking::get(ROOT_CRL_URL)?.bytes()?;
+    let resp = fetch_data_with_cache(ROOT_CRL_URL)?;
     let hex_string: String = resp
         .iter()
         .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));

@@ -34,7 +34,6 @@ impl Display for QvlError {
             Self::CrlExtension(err) => write!(f, "QvlError: CrlExtension({err})"),
             Self::ReqwestError(err) => write!(f, "QvlError: ReqwestError({err})"),
             Self::CertificateChainError(err) => write!(f, "QvlError: CertificateChainError({err})"),
-            // _ => write!(f, "QvlError: OtherError"),
         }
     }
 }
