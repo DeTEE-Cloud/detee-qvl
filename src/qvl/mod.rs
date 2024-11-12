@@ -14,5 +14,4 @@ pub struct QECertificationData {
     pub data_type: QuotingEnclaveCertDataType,
 }
 
-
 pub type Fmspc = [u8; 6];

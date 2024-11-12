@@ -18,8 +18,8 @@ use internal::{
 };
 
 use utils::{
-    fetch_ca_crl_der_hex, fetch_crl_der_from_cert, fetch_qe_identity, fetch_root_ca_cert,
-    fetch_tcb_cert_chain, fetch_tcb_info_from_fmspc, split_certs_from_blob,
+    fetch_crl_der_from_cert, fetch_qe_identity, fetch_root_ca_cert, fetch_tcb_cert_chain,
+    fetch_tcb_info_from_fmspc, split_certs_from_blob,
 };
 
 // TODO: Implement caching for all the data that is fetched from intel.
@@ -89,7 +89,7 @@ pub fn verify_pck_certificate(pem_cert_chain: String) -> Result<(), QvlError> {
     }
 
     let pck_cert_crl = fetch_crl_der_from_cert(certs[0].clone())?;
-    let ca_crl = fetch_ca_crl_der_hex(certs[2].clone())?;
+    let ca_crl = fetch_crl_der_from_cert(certs[2].clone())?;
 
     let crls = [ca_crl, pck_cert_crl];
 
@@ -106,7 +106,7 @@ pub fn verify_tcb_info(pem_pck_cert: String) -> Result<(), QvlError> {
     let tcb_certs = split_certs_from_blob(pem_tcb_cert_chain.as_bytes())?;
     let pem_root_ca_cert = tcb_certs[1].clone();
 
-    let root_ca_crl = fetch_ca_crl_der_hex(pem_root_ca_cert.clone())?;
+    let root_ca_crl = fetch_crl_der_from_cert(pem_root_ca_cert.clone())?;
     verify_tcb_info_internal(tcb_info, pem_tcb_cert_chain, root_ca_crl, pem_root_ca_cert)
 }
 
