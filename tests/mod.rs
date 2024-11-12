@@ -12,6 +12,14 @@ use detee_qvl::{
 const CERTIFICATE_DATA_PATH: &str = "tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin";
 
 #[test]
+fn get_fmspc_works() {
+    let pem_file = std::fs::read_to_string("tests/pckCert.pem").unwrap();
+    let pem_file_trimmed = pem_file.trim().to_string();
+    let fmspc = get_fmspc(pem_file_trimmed).unwrap_or_default();
+    assert_eq!(fmspc, [0u8, 160u8, 103u8, 17u8, 0u8, 0u8]);
+}
+
+#[test]
 fn get_version_returns_non_empty_string() {
     let sgx_version = get_version();
     assert!(!sgx_version.is_empty());
@@ -33,24 +41,6 @@ fn verify_quote_test() {
     let result = detee_qvl::verify_quote(quote.as_slice());
     assert!(result.is_ok());
 }
-
-/*
-#[test]
-fn verify_enclave_report_test() {
-    let certificate_data =
-        std::fs::read("tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin").unwrap();
-    let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
-
-    let report_body = parse_report_from_quote(&quote).unwrap();
-    let enclave_ident = fetch_qe_identity().unwrap();
-
-    let result = verify_enclave_report(&report_body, enclave_ident);
-
-    dbg!(&result);
-
-    assert!(result.is_ok());
-}
-*/
 
 #[test]
 fn get_version_test() {
@@ -86,37 +76,6 @@ fn get_qe_certification_data_test() {
     assert!(result.is_ok());
     assert!(result.unwrap().data_type == QuotingEnclaveCertDataType::PCKCertificate);
 }
-
-/*
-// cant test directly with pem files
-#[test]
-fn verify_pck_certificate_test_pem_crl_from_fs() {
-    let certificate_data =
-        std::fs::read("tests/fixtures/ratls_self_signed_x509_cert_with_quote.bin").unwrap();
-
-    let quote = parse_quote_from_x509_cert(certificate_data).unwrap();
-
-    let certs = split_certs_from_blob(&quote).unwrap();
-
-    let cert_chain = certs.join("\n");
-
-    let root_ca_cert = fetch_root_ca_cert().unwrap();
-
-    let pck_cert_crl = std::fs::read_to_string("tests/fixtures/pck_crl.pem").unwrap();
-    let ca_crl = std::fs::read_to_string("tests/fixtures/ca_crl.pem").unwrap();
-
-    let exp_check_date = 0u128;
-
-    let result = verify_pck_certificate(
-        cert_chain,
-        // vec![ca_crl, pck_cert_crl],
-        // root_ca_cert,
-        // exp_check_date,
-    );
-
-    assert!(result.is_ok());
-}
-*/
 
 #[test]
 fn verify_pck_certificate_test() {
@@ -157,7 +116,6 @@ fn verify_enclave_identity_test() -> Result<(), QvlError> {
 
     let result = verify_enclave_identity(pem_tcb_cert_chain);
 
-    dbg!(&result);
     assert!(result.is_ok());
 
     Ok(())
