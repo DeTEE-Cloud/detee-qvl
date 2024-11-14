@@ -22,8 +22,6 @@ use utils::{
     fetch_tcb_info_from_fmspc, split_certs_from_blob,
 };
 
-// TODO: try to make the library async
-
 pub fn get_fmspc(pem_pck_cert: String) -> Result<Fmspc, QvlError> {
     let fmspc = Fmspc::default();
     get_fmspc_internal(pem_pck_cert, fmspc)

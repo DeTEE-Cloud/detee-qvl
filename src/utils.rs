@@ -20,15 +20,22 @@ const ROOT_CRL_URL: &str = "https://certificates.trustedservices.intel.com/Intel
 const FMSPC_PREFIX_URL: &str =
     "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=";
 
+const PCK_CRL_URL: &str =
+    "https://api.trustedservices.intel.com/sgx/certification/v4/pckcrl?ca=processor&encoding=der";
+const TCB_00A067110000: &str =
+    "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=00A067110000";
+
 type CacheType = Mutex<HashMap<String, (Vec<u8>, DateTime<Utc>)>>;
 type HeaderCacheType = Mutex<HashMap<String, (Vec<u8>, HeaderMap, DateTime<Utc>)>>;
 
 lazy_static! {
     static ref CACHE: CacheType = {
         let cache = Mutex::new(HashMap::new());
-        let _ = fetch_and_cache(QE_IDENT_URL, &cache);
-        let _ = fetch_and_cache(ROOT_CA_URL, &cache);
-        let _ = fetch_and_cache(ROOT_CRL_URL, &cache);
+        let _ = loadprecache(QE_IDENT_URL, "assets/qe_identity.json", &cache);
+        let _ = loadprecache(ROOT_CA_URL, "assets/RootCA.pem", &cache);
+        let _ = loadprecache(ROOT_CRL_URL, "assets/RootCACRL.pem", &cache);
+        let _ = loadprecache(PCK_CRL_URL,"assets/ProcessorCACRL.der", &cache);
+        let _ = loadprecache(TCB_00A067110000,"assets/TCB_00A067110000.json", &cache);
         cache
     };
     static ref HEADER_CACHE: HeaderCacheType = {
@@ -83,6 +90,30 @@ pub fn fetch_data_with_headers(url: &str) -> Result<(Vec<u8>, HeaderMap), QvlErr
         .insert(url.to_string(), (data.clone(), headers.clone(), Utc::now()));
 
     Ok((data, headers))
+}
+
+pub fn loadprecache(
+    url: &str,
+    path: &str,
+    cache: &CacheType,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let data = std::fs::read(path).unwrap_or_else(|_| {
+        reqwest::blocking::get(url)
+            .unwrap()
+            .bytes()
+            .unwrap()
+            .to_vec()
+    });
+
+    let updated_at = std::fs::read_to_string("assets/updated_at.txt")
+        .unwrap_or_else(|_| Utc::now().to_string())
+        .parse()?;
+
+    cache
+        .lock()
+        .unwrap()
+        .insert(url.to_string(), (data, updated_at));
+    Ok(())
 }
 
 pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, QvlError> {
@@ -196,14 +227,6 @@ fn build_fmspc_url(fmspc: [u8; 6]) -> String {
         .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));
 
     format!("{}{}", FMSPC_PREFIX_URL, hex_string)
-}
-
-pub fn fetch_crl_pem_from_cert(cert_pem_str: String) -> Result<String, QvlError> {
-    let url = parse_crl(cert_pem_str)?;
-    let crl_pem_url = url[0].replace("&encoding=der", "&encoding=pem");
-
-    let resp = String::from_utf8(fetch_data_with_cache(&crl_pem_url)?).unwrap();
-    Ok(resp)
 }
 
 pub fn fetch_crl_der_from_cert(cert_pem_str: String) -> Result<String, QvlError> {
