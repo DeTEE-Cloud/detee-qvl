@@ -5,7 +5,13 @@ edition = "2021"
 
 [dependencies]
 chrono = "0.4.38"
+home = "0.5.9"
 lazy_static = "1.5.0"
 reqwest = { version = "0.12.9", features = ["blocking"] }
+serde = { version = "1.0.215", features = ["derive"] }
+serde_json = "1.0.132"
 url = "2.5.3"
 x509-parser = "0.16.0"
+
+[dev-dependencies]
+tokio = { version = "1.41.1", features = ["macros"] }

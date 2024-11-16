@@ -3,6 +3,8 @@ pub mod error;
 mod qvl;
 pub mod utils;
 
+pub mod cache;
+
 pub mod internal {
     pub use crate::qvl::internal::*;
     pub use crate::qvl::{Fmspc, QECertificationData, QuotingEnclaveCertDataType};
