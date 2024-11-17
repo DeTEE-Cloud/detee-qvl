@@ -134,7 +134,7 @@ fn verify_pck_revokation_list_test() -> Result<(), QvlError> {
 #[tokio::test]
 async fn test_async_init() -> Result<(), Box<dyn std::error::Error>> {
     use detee_qvl::cache::FsCACHE;
-    FsCACHE::init().await?;
+    FsCACHE::default().init().await?;
 
     Ok(())
 }

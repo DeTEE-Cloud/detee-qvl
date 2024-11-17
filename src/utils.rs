@@ -1,7 +1,3 @@
-use chrono::{Duration, Utc};
-use reqwest::header::HeaderMap;
-// use std::{collections::HashMap, sync::Mutex};
-use url::form_urlencoded;
 use x509_parser::{
     der_parser::{asn1_rs::oid, Oid},
     parse_x509_certificate,
@@ -9,9 +5,9 @@ use x509_parser::{
     prelude::{DistributionPointName, GeneralName, ParsedExtension},
 };
 
-use crate::error::QvlError;
+use crate::{cache::fetch_data, error::QvlError};
 
-use crate::cache::{fetch_data_with_cache, fetch_data_with_headers, FsCACHE};
+// use crate::cache::fetch_data_with_headers;
 use crate::cache::{FMSPC_PREFIX_URL, QE_IDENT_URL, ROOT_CA_URL, ROOT_CRL_URL};
 
 pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, QvlError> {
@@ -94,8 +90,12 @@ pub fn parse_crl(cert_pem_str: String) -> Result<Vec<String>, QvlError> {
 }
 
 pub fn fetch_tcb_cert_chain(fmspc: [u8; 6]) -> Result<String, QvlError> {
-    let url = build_fmspc_url(fmspc);
-    let headers = fetch_data_with_headers(&url)?.1;
+    let _url = build_fmspc_url(fmspc);
+    todo!();
+    /*
+    // TODO: fix tcb cert chain
+    // let headers = fetch_data_with_headers(&url)?.1;
+    let headers = HeaderMap::new();
     let header = headers
         .get("tcb-info-issuer-chain")
         .ok_or(QvlError::ReqwestError(
@@ -111,11 +111,12 @@ pub fn fetch_tcb_cert_chain(fmspc: [u8; 6]) -> Result<String, QvlError> {
         .to_string();
 
     Ok(pcb_cert_chain)
+     */
 }
 
 pub fn fetch_tcb_info_from_fmspc(fmspc: [u8; 6]) -> Result<String, QvlError> {
     let url = build_fmspc_url(fmspc);
-    let resp_body = String::from_utf8(fetch_data_with_headers(&url)?.0).unwrap();
+    let resp_body = String::from_utf8(fetch_data(&url)?).unwrap();
     Ok(resp_body)
 }
 
@@ -128,8 +129,9 @@ fn build_fmspc_url(fmspc: [u8; 6]) -> String {
 }
 
 pub fn fetch_crl_der_from_cert(cert_pem_str: String) -> Result<String, QvlError> {
+    let _ = fetch_data("https://formulae.brew.sh/api/cask.jws.json");
     let url = parse_crl(cert_pem_str)?;
-    let resp = FsCACHE::get_by_url(&url[0])?;
+    let resp = fetch_data(&url[0])?;
     let hex_string: String = resp
         .iter()
         .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));
@@ -138,18 +140,18 @@ pub fn fetch_crl_der_from_cert(cert_pem_str: String) -> Result<String, QvlError>
 }
 
 pub fn fetch_qe_identity() -> Result<String, QvlError> {
-    let resp = String::from_utf8(FsCACHE::get_by_url(QE_IDENT_URL)?).unwrap();
+    let resp = String::from_utf8(fetch_data(QE_IDENT_URL)?).unwrap();
 
     Ok(resp)
 }
 
 pub fn fetch_root_ca_cert() -> Result<String, QvlError> {
-    let ca_cert = String::from_utf8(FsCACHE::get_by_url(ROOT_CA_URL)?).unwrap();
+    let ca_cert = String::from_utf8(fetch_data(ROOT_CA_URL)?).unwrap();
     Ok(ca_cert)
 }
 
 pub fn fetch_root_ca_crl_der_hex() -> Result<String, QvlError> {
-    let resp = FsCACHE::get_by_url(ROOT_CRL_URL)?;
+    let resp = fetch_data(ROOT_CRL_URL)?;
     let hex_string: String = resp
         .iter()
         .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));

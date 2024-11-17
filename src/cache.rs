@@ -1,10 +1,10 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use lazy_static::lazy_static;
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::Write,
     path::Path,
     sync::Mutex,
@@ -25,6 +25,17 @@ pub const TCB_00A067110000: &str =
     "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=00A067110000";
 
 pub type CacheType = Mutex<HashMap<String, (Vec<u8>, DateTime<Utc>, Option<HeaderMap>)>>;
+
+lazy_static! {
+    static ref UrlToFileName: HashMap<String, String> = {
+        let mut database = HashMap::new();
+        database.insert(ROOT_CA_URL.to_string(), "RootCA.pem".to_string());
+        database.insert(ROOT_CRL_URL.to_string(), "RootCACRL.pem".to_string());
+        database.insert(QE_IDENT_URL.to_string(), "qe_identity.json".to_string());
+        database.insert(PCK_CRL_URL.to_string(), "ProcessorCACRL.der".to_string());
+        database
+    };
+}
 
 /* TODO
         step 1: async intialize  (detee cli init)
@@ -54,7 +65,22 @@ struct CacheD {
     fmspc: Option<String>,
 }
 
-pub struct FsCACHE;
+pub struct FsCACHE {
+    detee_cache_dir: String,
+    cached_json_path: String,
+}
+
+impl Default for FsCACHE {
+    fn default() -> Self {
+        let home = home::home_dir().unwrap().to_string_lossy().into_owned();
+        let detee_dir = std::env::var("DETEE_DIR").unwrap_or(format!("{home}/.detee"));
+        let detee_cache_dir = format!("{detee_dir}/{CACHE_DIR}");
+        Self {
+            detee_cache_dir: format!("{detee_dir}/{CACHE_DIR}"),
+            cached_json_path: format!("{detee_cache_dir}/{CACHE_INDEX_FILE}"),
+        }
+    }
+}
 
 impl FsCACHE {
     /* TODO:
@@ -62,41 +88,108 @@ impl FsCACHE {
             get_by_url(url) - data
     */
 
-    pub async fn init() -> Result<(), Box<dyn std::error::Error>> {
-        let home = home::home_dir().unwrap().to_string_lossy().into_owned();
-        let detee_dir = std::env::var("DETEE_DIR").unwrap_or(format!("{home}/.detee"));
-        let detee_cache_dir = format!("{detee_dir}/{CACHE_DIR}");
-        let cached_json_path = format!("{detee_cache_dir}/{CACHE_INDEX_FILE}");
-        if Path::new(&cached_json_path).exists() {
+    pub async fn init(&self) -> Result<(), Box<dyn std::error::Error>> {
+        // let home = home::home_dir().unwrap().to_string_lossy().into_owned();
+        // let detee_dir = std::env::var("DETEE_DIR").unwrap_or(format!("{home}/.detee"));
+        // let detee_cache_dir = format!("{detee_dir}/{CACHE_DIR}");
+        // let cached_json_path = format!("{detee_cache_dir}/{CACHE_INDEX_FILE}");
+        if Path::new(&self.cached_json_path).exists() {
             println!("cache updating");
             // update_and_validate_cache(cached_json_path).await?;
 
-            fetch_all_files(detee_cache_dir).await?;
             // TODO: fix if json is 0 bytes
-        } else if !Path::new(&detee_cache_dir).exists() || !Path::new(&cached_json_path).exists() {
+        } else if !Path::new(&self.detee_cache_dir).exists()
+            || !Path::new(&self.cached_json_path).exists()
+        {
             println!("creating cache");
             // mkdir -p detee_cache_dir
             // touch cached.json
             // fetch all the files
-            fs::create_dir_all(&detee_cache_dir)?;
-            if File::create(&cached_json_path)?.metadata()?.len() == 0 {
+            fs::create_dir_all(&self.detee_cache_dir)?;
+            if File::create(&self.cached_json_path)?.metadata()?.len() == 0 {
                 // File::create(&cached_json_path)?.write(b"[]")?;
             }
-            fetch_all_files(detee_cache_dir).await?;
+            // TODO:
+            fetch_all_files(&self.detee_cache_dir).await?;
         }
         Ok(())
     }
 
-    pub fn get_by_url(url: &str) -> Result<Vec<u8>, QvlError> {
-        todo!()
+    pub fn get_by_url(&self, url: &str) -> Result<Vec<u8>, QvlError> {
+        let cache_json_str = fs::read_to_string(&self.cached_json_path).unwrap_or_default();
+
+        let mut cache_index: Vec<CacheD> =
+            serde_json::from_str(&cache_json_str).unwrap_or_else(|_| {
+                fs::create_dir_all(&self.detee_cache_dir).unwrap();
+                vec![]
+            });
+        if let Some(cach_index_data) = cache_index.iter_mut().find(|cach_ele| cach_ele.url == url) {
+            // TODO: check timestamp and update if needed
+            fs::read(format!(
+                "{}/{}",
+                &self.detee_cache_dir, cach_index_data.filename
+            ))
+            .map_err(|e| QvlError::OtherError(e.to_string()))
+        } else {
+            let data = reqwest::blocking::get(url)?.bytes()?.to_vec();
+
+            let mut cach_index_data = CacheD {
+                url: url.to_string(),
+                filename: "".to_string(),
+                timestamp: Utc::now().to_string(),
+                fmspc: None,
+            };
+
+            let file_name = UrlToFileName.get(url).cloned().unwrap_or_else(|| {
+                // TODO: room for manage more exceptions
+                let if_fmspc = url
+                    .split("/")
+                    .last()
+                    .and_then(|part| part.split("?fmspc=").last())
+                    .unwrap_or(&format!("unknown-{}", Utc::now().timestamp()))
+                    .to_string();
+
+                if if_fmspc.len() == 12 {
+                    cach_index_data.fmspc = Some(if_fmspc.clone());
+                    format!("TCB_{}.json", if_fmspc)
+                } else {
+                    if_fmspc
+                }
+            });
+
+            let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
+                // .map_err(|e| QvlError::OtherError(e.to_string()))?
+                .unwrap()
+                .write(&data)
+                // .map_err(|e| QvlError::OtherError(e.to_string()))?;
+                .unwrap();
+
+            cach_index_data.filename = file_name;
+            cache_index.push(cach_index_data);
+
+            fs::write(
+                &self.cached_json_path,
+                serde_json::to_string_pretty(&cache_index).unwrap(),
+            )
+            .map_err(|e| QvlError::OtherError(e.to_string()))?;
+            Ok(data)
+        }
     }
+
+    // fn skip_cache(&self, url: &str) {
+    //     todo!()
+    // }
 }
 
-async fn fetch_all_files(cache_index_path: String) -> Result<(), Box<dyn std::error::Error>> {
-    let _ = fetch_url_and_save(ROOT_CA_URL, "RootCA.pem", &cache_index_path).await?;
-    let _ = fetch_url_and_save(ROOT_CRL_URL, "RootCACRL.pem", &cache_index_path).await?;
-    let _ = fetch_url_and_save(QE_IDENT_URL, "qe_identity.json", &cache_index_path).await?;
-    let _ = fetch_url_and_save(PCK_CRL_URL, "ProcessorCACRL.der", &cache_index_path).await?;
+pub fn fetch_data(url: &str) -> Result<Vec<u8>, QvlError> {
+    FsCACHE::default().get_by_url(url)
+}
+
+async fn fetch_all_files(cache_index_path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let _ = fetch_url_and_save(ROOT_CA_URL, "RootCA.pem", cache_index_path).await?;
+    let _ = fetch_url_and_save(ROOT_CRL_URL, "RootCACRL.pem", cache_index_path).await?;
+    let _ = fetch_url_and_save(QE_IDENT_URL, "qe_identity.json", cache_index_path).await?;
+    let _ = fetch_url_and_save(PCK_CRL_URL, "ProcessorCACRL.der", cache_index_path).await?;
     // TODO: load all tcp jsons
     // iterate over fmspc from https://api.trustedservices.intel.com/sgx/certification/v4/fmspcs
     // let _ = loadinitcache(TCB_00A067110000, "assets/TCB_00A067110000.json");
@@ -107,10 +200,10 @@ async fn fetch_all_files(cache_index_path: String) -> Result<(), Box<dyn std::er
 async fn fetch_url_and_save(
     url: &str,
     file_name: &str,
-    cache_path: &String,
+    cache_path: &str,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let data = reqwest::get(url).await?.bytes().await?.to_vec();
-    File::create(format!("{cache_path}/{file_name}"))?.write(&data)?;
+    let _ = File::create(format!("{cache_path}/{file_name}"))?.write(&data)?;
 
     let index_path_str = format!("{cache_path}/{CACHE_INDEX_FILE}");
     let cache_json_str = fs::read_to_string(&index_path_str).unwrap();
@@ -135,16 +228,17 @@ async fn fetch_url_and_save(
     Ok(data)
 }
 
-async fn update_and_validate_cache(
-    cached_json_path: String,
+async fn _update_and_validate_cache(
+    _cached_json_path: String,
 ) -> Result<(), Box<dyn std::error::Error>> {
     todo!()
 }
 
-fn loadinitcache(url: &str, path: &str) -> Result<(), Box<dyn std::error::Error>> {
+fn _loadinitcache(_url: &str, _path: &str) -> Result<(), Box<dyn std::error::Error>> {
     todo!()
 }
 
+/*
 lazy_static! {
     static ref CACHE: CacheType = {
         // let _ = loadprecache(QE_IDENT_URL, "assets/qe_identity.json", &cache);
@@ -166,6 +260,7 @@ lazy_static! {
     //     cache
     // };
 }
+ */
 
 // [
 //   {
@@ -176,57 +271,55 @@ lazy_static! {
 //   ....
 // ]
 
-type URL = String;
-type CachedMap = HashMap<URL, CacheD>;
+// type URL = String;
+// type CachedMap = HashMap<URL, CacheD>;
 
+/*
 pub fn initialize_cache() -> CacheType {
     let cache = Mutex::new(HashMap::new());
 
-    let detee_dir = std::env::var("DETEE_DIR").unwrap_or("~/.detee".to_string());
-    let detee_cache = format!("{}/cache", detee_dir);
+    // let detee_dir = std::env::var("DETEE_DIR").unwrap_or("~/.detee".to_string());
+    // let detee_cache = format!("{}/cache", detee_dir);
 
-    let _ = fs::create_dir_all(detee_cache);
-    let cached_file = File::create("assets/cached.json").unwrap();
-    let mut cached_json: CachedMap = serde_json::from_reader(cached_file).unwrap_or_default();
+    // let _ = fs::create_dir_all(detee_cache);
+    // let cached_file = File::create("assets/cached.json").unwrap();
+    // let _cached_json: CachedMap = serde_json::from_reader(cached_file).unwrap_or_default();
 
-    let _ = loadprecache(QE_IDENT_URL, "assets/qe_identity.json", &cache);
-    let _ = loadprecache(ROOT_CA_URL, "assets/RootCA.pem", &cache);
-    let _ = loadprecache(ROOT_CRL_URL, "assets/RootCACRL.pem", &cache);
-    // TODO: load all fmspc tcb json
-    let _ = loadprecache(PCK_CRL_URL, "assets/ProcessorCACRL.der", &cache);
-
-    cache
-}
-
-fn loadprecache(
-    url: &str,
-    path: &str,
-    cache: &CacheType,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let data = std::fs::read(path).unwrap_or_else(|_| {
-        reqwest::blocking::get(url)
-            .unwrap()
-            .bytes()
-            .unwrap()
-            .to_vec()
-    });
-
-    let updated_at = std::fs::read_to_string("assets/updated_at.txt")
-        .unwrap_or_else(|_| Utc::now().to_string())
-        .parse()?;
+    // let _ = loadprecache(QE_IDENT_URL, "assets/qe_identity.json", &cache);
+    // let _ = loadprecache(ROOT_CA_URL, "assets/RootCA.pem", &cache);
+    // let _ = loadprecache(ROOT_CRL_URL, "assets/RootCACRL.pem", &cache);
+    // // TODO: load all fmspc tcb json
+    // let _ = loadprecache(PCK_CRL_URL, "assets/ProcessorCACRL.der", &cache);
 
     cache
-        .lock()
-        .unwrap()
-        .insert(url.to_string(), (data, updated_at, None));
-    Ok(())
 }
+ */
 
-fn loadprecachetcb() -> Result<(), Box<dyn std::error::Error>> {
-    //
-    Ok(())
-}
+// fn loadprecache(
+//     url: &str,
+//     path: &str,
+//     cache: &CacheType,
+// ) -> Result<(), Box<dyn std::error::Error>> {
+//     let data = std::fs::read(path).unwrap_or_else(|_| {
+//         reqwest::blocking::get(url)
+//             .unwrap()
+//             .bytes()
+//             .unwrap()
+//             .to_vec()
+//     });
 
+//     let updated_at = std::fs::read_to_string("assets/updated_at.txt")
+//         .unwrap_or_else(|_| Utc::now().to_string())
+//         .parse()?;
+
+//     cache
+//         .lock()
+//         .unwrap()
+//         .insert(url.to_string(), (data, updated_at, None));
+//     Ok(())
+// }
+
+/*
 pub fn fetch_data_with_cache(url: &str) -> Result<Vec<u8>, QvlError> {
     let cache = CACHE.lock().unwrap();
     if let Some((cached_data, timestamp, _)) = cache.get(url) {
@@ -241,6 +334,7 @@ pub fn fetch_data_with_cache(url: &str) -> Result<Vec<u8>, QvlError> {
     let (cached_data, _, _) = cache.get(url).unwrap();
     Ok(cached_data.clone())
 }
+
 
 fn fetch_and_cache(url: &str, cache: &CacheType) -> Result<(), QvlError> {
     println!("fetching :{}", &url);
@@ -274,6 +368,8 @@ pub fn fetch_data_with_headers(url: &str) -> Result<(Vec<u8>, HeaderMap), QvlErr
 
     Ok((data, headers))
 }
+
+ */
 
 // fn loadprecache_with_header(
 //     url: &str,
@@ -312,7 +408,7 @@ fn get_fmspc_list_from_api() -> Vec<String> {
 }
 */
 
-const FMSPC_LIST: [&str; 43] = [
+const _FMSPC_LIST: [&str; 43] = [
     "00A06D080000",
     "10A06D070000",
     "70A06D070000",
