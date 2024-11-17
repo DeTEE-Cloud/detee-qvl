@@ -1,3 +1,4 @@
+use url::form_urlencoded;
 use x509_parser::{
     der_parser::{asn1_rs::oid, Oid},
     parse_x509_certificate,
@@ -5,9 +6,9 @@ use x509_parser::{
     prelude::{DistributionPointName, GeneralName, ParsedExtension},
 };
 
-use crate::{cache::fetch_data, error::QvlError};
+use crate::cache::{fetch_data, fetch_tcb_cert_chain_from_header};
+use crate::{error::QvlError, Fmspc};
 
-// use crate::cache::fetch_data_with_headers;
 use crate::cache::{FMSPC_PREFIX_URL, QE_IDENT_URL, ROOT_CA_URL, ROOT_CRL_URL};
 
 pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, QvlError> {
@@ -89,29 +90,17 @@ pub fn parse_crl(cert_pem_str: String) -> Result<Vec<String>, QvlError> {
     }
 }
 
-pub fn fetch_tcb_cert_chain(fmspc: [u8; 6]) -> Result<String, QvlError> {
-    let _url = build_fmspc_url(fmspc);
-    todo!();
-    /*
-    // TODO: fix tcb cert chain
-    // let headers = fetch_data_with_headers(&url)?.1;
-    let headers = HeaderMap::new();
-    let header = headers
-        .get("tcb-info-issuer-chain")
-        .ok_or(QvlError::ReqwestError(
-            "could not find tcb-info-issuer-chain header".to_string(),
-        ))?;
-
-    let pcb_cert_chain = form_urlencoded::parse(header.as_bytes())
+pub fn fetch_tcb_cert_chain(fmspc: Fmspc) -> Result<String, QvlError> {
+    let url = build_fmspc_url(fmspc);
+    let raw_chain_encoded = fetch_tcb_cert_chain_from_header(url)?;
+    let pcb_cert_chain = form_urlencoded::parse(&raw_chain_encoded)
         .last()
         .ok_or(QvlError::OtherError(
             "could not parse pcb_cert_chain".to_string(),
         ))?
         .0
         .to_string();
-
     Ok(pcb_cert_chain)
-     */
 }
 
 pub fn fetch_tcb_info_from_fmspc(fmspc: [u8; 6]) -> Result<String, QvlError> {
@@ -129,7 +118,6 @@ fn build_fmspc_url(fmspc: [u8; 6]) -> String {
 }
 
 pub fn fetch_crl_der_from_cert(cert_pem_str: String) -> Result<String, QvlError> {
-    let _ = fetch_data("https://formulae.brew.sh/api/cask.jws.json");
     let url = parse_crl(cert_pem_str)?;
     let resp = fetch_data(&url[0])?;
     let hex_string: String = resp
