@@ -125,10 +125,16 @@ impl FsCACHE {
                 fmspc: None,
             };
 
-            let file_name = UrlToFileName
-                .get(url)
-                .cloned()
-                .unwrap_or(format!("unknown-{}", Utc::now().timestamp()));
+            let file_name = UrlToFileName.get(url).cloned().unwrap_or_else(|| {
+                let fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
+
+                if fmspc.len() == 12 && u64::from_str_radix(&fmspc, 16).is_ok() {
+                    cach_index_data.fmspc = Some(fmspc.clone());
+                    format!("TCB_{}.json", fmspc)
+                } else {
+                    format!("unknown-{}", Utc::now().timestamp())
+                }
+            });
 
             let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
                 // TODO: error handling
@@ -151,7 +157,17 @@ impl FsCACHE {
     }
     fn get_header_by_url(&self, url: String) -> Result<Vec<u8>, QvlError> {
         match fs::read(format!("{}/tcb_cert_chain", &self.detee_cache_dir)) {
-            Ok(data) => Ok(data),
+            Ok(data) => {
+                /* TODO:
+                       save it as json
+                       {
+                           data:tcb_cert_chain_encoded,
+                           timestamp: Utc::now().to_string()
+                           url: url
+                       }
+                */
+                Ok(data)
+            }
             _ => {
                 let mut cache_index: Vec<CacheD> = serde_json::from_str(
                     &fs::read_to_string(&self.cached_json_path).unwrap_or_default(),
@@ -173,46 +189,66 @@ impl FsCACHE {
                     .as_bytes()
                     .to_vec();
 
+                // TODO: save it as json
                 let _ = File::create(format!("{}/tcb_cert_chain_encoded", &self.detee_cache_dir))
                     .unwrap()
                     .write(&cert_chain_header)
                     .unwrap();
 
-                /* */
-                let mut cach_index_data = CacheD {
-                    url: url.to_string(),
-                    filename: "".to_string(),
-                    timestamp: Utc::now().to_string(),
-                    fmspc: None,
-                };
+                if let Some(cach_index_data) =
+                    cache_index.iter_mut().find(|cach_ele| cach_ele.url == url)
+                {
+                    cach_index_data.timestamp = Utc::now().to_string();
 
-                let file_name = {
-                    let fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
-
-                    if fmspc.len() == 12 && u64::from_str_radix(&fmspc, 16).is_ok() {
-                        cach_index_data.fmspc = Some(fmspc.clone());
-                        format!("TCB_{}.json", fmspc)
-                    } else {
-                        format!("unknown-{}", Utc::now().timestamp())
-                    }
-                };
-
-                let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
-                    // TODO: error handling
-                    // .map_err(|e| QvlError::OtherError(e.to_string()))?
+                    let _ = File::create(format!(
+                        "{}/{}",
+                        &self.detee_cache_dir, cach_index_data.filename
+                    ))
                     .unwrap()
                     .write(&data)
-                    // .map_err(|e| QvlError::OtherError(e.to_string()))?;
                     .unwrap();
 
-                cach_index_data.filename = file_name;
-                cache_index.push(cach_index_data);
+                    fs::write(
+                        &self.cached_json_path,
+                        serde_json::to_string_pretty(&cache_index).unwrap(),
+                    )
+                    .map_err(|e| QvlError::OtherError(e.to_string()))?;
+                } else {
+                    let mut cach_index_data = CacheD {
+                        url: url.to_string(),
+                        filename: "".to_string(),
+                        timestamp: Utc::now().to_string(),
+                        fmspc: None,
+                    };
 
-                fs::write(
-                    &self.cached_json_path,
-                    serde_json::to_string_pretty(&cache_index).unwrap(),
-                )
-                .map_err(|e| QvlError::OtherError(e.to_string()))?;
+                    let file_name = {
+                        let fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
+
+                        if fmspc.len() == 12 && u64::from_str_radix(&fmspc, 16).is_ok() {
+                            cach_index_data.fmspc = Some(fmspc.clone());
+                            format!("TCB_{}.json", fmspc)
+                        } else {
+                            format!("unknown-{}", Utc::now().timestamp())
+                        }
+                    };
+
+                    let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
+                        // TODO: error handling
+                        // .map_err(|e| QvlError::OtherError(e.to_string()))?
+                        .unwrap()
+                        .write(&data)
+                        // .map_err(|e| QvlError::OtherError(e.to_string()))?;
+                        .unwrap();
+
+                    cach_index_data.filename = file_name;
+                    cache_index.push(cach_index_data);
+
+                    fs::write(
+                        &self.cached_json_path,
+                        serde_json::to_string_pretty(&cache_index).unwrap(),
+                    )
+                    .map_err(|e| QvlError::OtherError(e.to_string()))?;
+                }
 
                 Ok(cert_chain_header)
             }
