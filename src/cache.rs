@@ -9,6 +9,7 @@ use std::{
     path::Path,
     sync::Mutex,
 };
+use tokio::io::AsyncWriteExt;
 
 use crate::error::QvlError;
 
@@ -16,7 +17,7 @@ pub const ROOT_CA_URL: &str = "https://certificates.trustedservices.intel.com/In
 pub const ROOT_CRL_URL: &str = "https://certificates.trustedservices.intel.com/IntelSGXRootCA.der";
 pub const QE_IDENT_URL: &str =
     "https://api.trustedservices.intel.com/sgx/certification/v4/qe/identity";
-pub const FMSPC_PREFIX_URL: &str =
+pub const TCB_INFO_PREFIX_URL: &str =
     "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=";
 
 pub const PCK_CRL_URL: &str =
@@ -82,6 +83,13 @@ impl Default for FsCACHE {
     }
 }
 
+pub fn fetch_data(url: &str) -> Result<Vec<u8>, QvlError> {
+    FsCACHE::default().get_by_url(url)
+}
+pub fn fetch_tcb_cert_chain_from_header(url: String) -> Result<Vec<u8>, QvlError> {
+    FsCACHE::default().get_header_by_url(url)
+}
+
 impl FsCACHE {
     pub async fn init(&self) -> Result<(), Box<dyn std::error::Error>> {
         if Path::new(&self.cached_json_path).exists() {
@@ -93,9 +101,12 @@ impl FsCACHE {
             || !Path::new(&self.cached_json_path).exists()
         {
             println!("creating cache");
-            fs::create_dir_all(&self.detee_cache_dir)?;
-            let _ = File::create(&self.cached_json_path)?.write(b"[]")?;
-            fetch_all_files(&self.detee_cache_dir).await?;
+            tokio::fs::create_dir_all(&self.detee_cache_dir).await?;
+            let _ = tokio::fs::File::create(&self.cached_json_path)
+                .await?
+                .write(b"[]")
+                .await?;
+            self.fetch_all_files().await?;
         }
         Ok(())
     }
@@ -155,16 +166,19 @@ impl FsCACHE {
             Ok(data)
         }
     }
+}
+
+impl FsCACHE {
     fn get_header_by_url(&self, url: String) -> Result<Vec<u8>, QvlError> {
         match fs::read(format!("{}/tcb_cert_chain", &self.detee_cache_dir)) {
             Ok(data) => {
                 /* TODO:
-                       save it as json
-                       {
-                           data:tcb_cert_chain_encoded,
-                           timestamp: Utc::now().to_string()
-                           url: url
-                       }
+                        save it as json
+                        {
+                            data:tcb_cert_chain_encoded,
+                            timestamp: Utc::now().to_string()
+                            url: url
+                        }
                 */
                 Ok(data)
             }
@@ -254,54 +268,87 @@ impl FsCACHE {
             }
         }
     }
-}
 
-pub fn fetch_data(url: &str) -> Result<Vec<u8>, QvlError> {
-    FsCACHE::default().get_by_url(url)
-}
-pub fn fetch_tcb_cert_chain_from_header(url: String) -> Result<Vec<u8>, QvlError> {
-    FsCACHE::default().get_header_by_url(url)
-}
+    async fn fetch_all_files(&self) -> Result<(), Box<dyn std::error::Error>> {
+        self.fetch_url_and_save(ROOT_CA_URL).await?;
+        self.fetch_url_and_save(ROOT_CRL_URL).await?;
+        self.fetch_url_and_save(QE_IDENT_URL).await?;
+        self.fetch_url_and_save(PCK_CRL_URL).await?;
+        self.fetch_all_tcb_json().await?;
 
-async fn fetch_all_files(cache_index_path: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let _ = fetch_url_and_save(ROOT_CA_URL, "RootCA.pem", cache_index_path).await?;
-    let _ = fetch_url_and_save(ROOT_CRL_URL, "RootCACRL.pem", cache_index_path).await?;
-    let _ = fetch_url_and_save(QE_IDENT_URL, "qe_identity.json", cache_index_path).await?;
-    let _ = fetch_url_and_save(PCK_CRL_URL, "ProcessorCACRL.der", cache_index_path).await?;
-    // TODO: load all tcp jsons
-    // iterate over fmspc from https://api.trustedservices.intel.com/sgx/certification/v4/fmspcs
-    // let _ = loadinitcache(TCB_00A067110000, "assets/TCB_00A067110000.json");
-
-    Ok(())
-}
-
-async fn fetch_url_and_save(
-    url: &str,
-    file_name: &str,
-    cache_path: &str,
-) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let data = reqwest::get(url).await?.bytes().await?.to_vec();
-    let _ = File::create(format!("{cache_path}/{file_name}"))?.write(&data)?;
-
-    let index_path_str = format!("{cache_path}/{CACHE_INDEX_FILE}");
-    let cache_json_str = fs::read_to_string(&index_path_str).unwrap();
-
-    let mut cache_index: Vec<CacheD> = serde_json::from_str(&cache_json_str).unwrap_or(vec![]);
-    if let Some(cach_data) = cache_index.iter_mut().find(|cach_ele| cach_ele.url == url) {
-        cach_data.timestamp = Utc::now().to_string();
-    } else {
-        cache_index.push(CacheD {
-            url: url.to_string(),
-            filename: file_name.to_string(),
-            timestamp: Utc::now().to_string(),
-            fmspc: None,
-        });
+        Ok(())
     }
 
-    fs::write(
-        index_path_str,
-        serde_json::to_string_pretty(&cache_index).unwrap(),
-    )?;
+    async fn fetch_url_and_save(&self, url: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let mut cache_index: Vec<CacheD> = serde_json::from_str(
+            &tokio::fs::read_to_string(&self.cached_json_path)
+                .await
+                .unwrap_or_default(),
+        )
+        .unwrap_or_else(|_| {
+            fs::create_dir_all(&self.detee_cache_dir).unwrap();
+            vec![]
+        });
 
-    Ok(data)
+        let mut cach_index_data = CacheD {
+            url: url.to_string(),
+            filename: "".to_string(),
+            timestamp: Utc::now().to_string(),
+            fmspc: None,
+        };
+
+        let file_name = UrlToFileName.get(url).cloned().unwrap_or_else(|| {
+            let fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
+            if fmspc.len() == 12 && u64::from_str_radix(&fmspc, 16).is_ok() {
+                cach_index_data.fmspc = Some(fmspc.clone());
+                format!("TCB_{}.json", fmspc)
+            } else {
+                format!("unknown-{}", Utc::now().timestamp())
+            }
+        });
+
+        let data = reqwest::get(url).await?.bytes().await?.to_vec();
+        let _ = tokio::fs::File::create(format!("{}/{file_name}", &self.detee_cache_dir,))
+            .await?
+            .write(&data)
+            .await?;
+
+        if let Some(cach_data) = cache_index.iter_mut().find(|cach_ele| cach_ele.url == url) {
+            cach_data.timestamp = Utc::now().to_string();
+            cach_data.filename = file_name;
+        } else {
+            cach_index_data.filename = file_name;
+            cache_index.push(cach_index_data);
+        }
+
+        tokio::fs::write(
+            &self.cached_json_path,
+            serde_json::to_string_pretty(&cache_index).unwrap(),
+        )
+        .await?;
+
+        Ok(())
+    }
+
+    async fn fetch_all_tcb_json(&self) -> Result<(), Box<dyn std::error::Error>> {
+        #[derive(Deserialize, Debug)]
+        struct FmspcWithPlatform {
+            fmspc: String,
+        }
+
+        let fmspc_list =
+            reqwest::get("https://api.trustedservices.intel.com/sgx/certification/v4/fmspcs")
+                .await?
+                .json::<Vec<FmspcWithPlatform>>()
+                .await?;
+
+        dbg!(fmspc_list.len());
+
+        for fmspc_platform in fmspc_list {
+            println!(".");
+            self.fetch_url_and_save(&format!("{TCB_INFO_PREFIX_URL}{}", fmspc_platform.fmspc))
+                .await?
+        }
+        Ok(())
+    }
 }
