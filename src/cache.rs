@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use lazy_static::lazy_static;
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
@@ -38,23 +38,6 @@ lazy_static! {
     };
 }
 
-/* TODO
-        step 1: async intialize  (detee cli init)
-            > if cache is initialized alredy (cached.json is exit)
-            >  validate timestamp of cached.json and update files in cache (optional)
-            >  fetch crls of RootCA
-            >  validated all the cached certificates with crls
-            >  cache new version of revokation certificates
-            > else
-            >  fetch all the certificates, crls and tcb jsons
-            >  initialize cached.json
-
-
-        step 2: fetch url from fs_cache(url)
-            > if the url is not in the json fetch it and save it in cache and in json
-            > else read the data from cache (file name in the json)
-*/
-
 const CACHE_INDEX_FILE: &str = "cached.json";
 const CACHE_DIR: &str = "cache";
 
@@ -93,14 +76,10 @@ pub fn fetch_tcb_cert_chain_from_header(url: String) -> Result<Vec<u8>, QvlError
 impl FsCACHE {
     pub async fn init(&self) -> Result<(), Box<dyn std::error::Error>> {
         if Path::new(&self.cached_json_path).exists() {
-            println!("cache updating");
-            // TODO:
-            // update_and_validate_cache(cached_json_path).await?;
-            // consider if json is 0 bytes
+            let _ = self.validate_and_update_cache().await;
         } else if !Path::new(&self.detee_cache_dir).exists()
             || !Path::new(&self.cached_json_path).exists()
         {
-            println!("creating cache");
             tokio::fs::create_dir_all(&self.detee_cache_dir).await?;
             let _ = tokio::fs::File::create(&self.cached_json_path)
                 .await?
@@ -269,6 +248,45 @@ impl FsCACHE {
         }
     }
 
+    async fn validate_and_update_cache(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let mut cache_index: Vec<CacheD> = serde_json::from_str(
+            &tokio::fs::read_to_string(&self.cached_json_path)
+                .await
+                .unwrap_or_default(),
+        )
+        .unwrap_or(vec![]);
+
+        if cache_index.len() < 4 {
+            return self.fetch_all_files().await;
+        }
+
+        for cach_data in &mut cache_index {
+            let last_cached = cach_data.timestamp.parse::<DateTime<Utc>>()?;
+            if Utc::now().signed_duration_since(last_cached) > Duration::days(1) {
+                println!("updating cache for {}", cach_data.filename);
+                let data = reqwest::get(&cach_data.url).await?.bytes().await?.to_vec();
+
+                let _ = tokio::fs::File::create(format!(
+                    "{}/{}",
+                    &self.detee_cache_dir, cach_data.filename
+                ))
+                .await?
+                .write(&data)
+                .await?;
+
+                cach_data.timestamp = Utc::now().to_string();
+            }
+        }
+
+        tokio::fs::write(
+            &self.cached_json_path,
+            serde_json::to_string_pretty(&cache_index).unwrap(),
+        )
+        .await?;
+
+        Ok(())
+    }
+
     async fn fetch_all_files(&self) -> Result<(), Box<dyn std::error::Error>> {
         let _ = tokio::join!(
             self.fetch_all_tcb_json(),
@@ -354,8 +372,6 @@ impl FsCACHE {
         let mut futs = vec![];
 
         fmspc_list.iter().for_each(|fmspc_platform| {
-            print!(".");
-
             futs.push(self.fetch_url_and_save(format!(
                 "{TCB_INFO_PREFIX_URL}{}",
                 fmspc_platform.fmspc.clone()
@@ -363,7 +379,6 @@ impl FsCACHE {
         });
 
         for fut in futs {
-            print!("|");
             fut.await?;
         }
 
