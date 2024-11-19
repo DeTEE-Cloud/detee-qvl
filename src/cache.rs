@@ -1,13 +1,11 @@
 use chrono::{DateTime, Duration, Utc};
 use lazy_static::lazy_static;
-use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fs::{self, File},
     io::Write,
     path::Path,
-    sync::Mutex,
 };
 use tokio::io::AsyncWriteExt;
 
@@ -25,13 +23,14 @@ pub const PCK_CRL_URL: &str =
 pub const TCB_00A067110000: &str =
     "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=00A067110000";
 
-pub type CacheType = Mutex<HashMap<String, (Vec<u8>, DateTime<Utc>, Option<HeaderMap>)>>;
+const ROOT_CA_FILE_NAME: &str = "RootCA.pem";
+const ROOT_CA_CRL_FILE_NAME: &str = "RootCACRL.der";
 
 lazy_static! {
     static ref UrlToFileName: HashMap<String, String> = {
         let mut database = HashMap::new();
-        database.insert(ROOT_CA_URL.to_string(), "RootCA.pem".to_string());
-        database.insert(ROOT_CRL_URL.to_string(), "RootCACRL.der".to_string());
+        database.insert(ROOT_CA_URL.to_string(), ROOT_CA_FILE_NAME.to_string());
+        database.insert(ROOT_CRL_URL.to_string(), ROOT_CA_CRL_FILE_NAME.to_string());
         database.insert(QE_IDENT_URL.to_string(), "qe_identity.json".to_string());
         database.insert(PCK_CRL_URL.to_string(), "ProcessorCACRL.der".to_string());
         database
@@ -90,7 +89,7 @@ impl FsCACHE {
         Ok(())
     }
 
-    pub fn get_by_url(&self, url: &str) -> Result<Vec<u8>, QvlError> {
+    fn get_by_url(&self, url: &str) -> Result<Vec<u8>, QvlError> {
         let cache_json_str = fs::read_to_string(&self.cached_json_path).unwrap_or_default();
 
         let mut cache_index: Vec<CacheD> =
@@ -262,6 +261,10 @@ impl FsCACHE {
 
         for cach_data in &mut cache_index {
             let last_cached = cach_data.timestamp.parse::<DateTime<Utc>>()?;
+            if cach_data.filename == *ROOT_CA_FILE_NAME {
+                self.validate_crl(cach_data, ROOT_CA_CRL_FILE_NAME.to_string())
+                    .await?;
+            }
             if Utc::now().signed_duration_since(last_cached) > Duration::days(1) {
                 println!("updating cache for {}", cach_data.filename);
                 let data = reqwest::get(&cach_data.url).await?.bytes().await?.to_vec();
@@ -283,6 +286,39 @@ impl FsCACHE {
             serde_json::to_string_pretty(&cache_index).unwrap(),
         )
         .await?;
+
+        Ok(())
+    }
+
+    async fn validate_crl(
+        &self,
+        cach_data: &mut CacheD,
+        crl_file_name: String,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let crl_data = tokio::fs::read(format!("{}/{}", &self.detee_cache_dir, crl_file_name))
+            .await
+            .unwrap_or_default();
+        let crl = x509_parser::parse_x509_crl(&crl_data)?.1;
+
+        let root_ca_data =
+            tokio::fs::read(format!("{}/{}", &self.detee_cache_dir, cach_data.filename))
+                .await
+                .unwrap_or_default();
+
+        let root_ca_pem = x509_parser::pem::parse_x509_pem(&root_ca_data)?.1;
+        let root_ca_cert = root_ca_pem.parse_x509()?;
+
+        let root_ca_cert_serial = root_ca_cert.serial.clone();
+
+        for revoked in crl.iter_revoked_certificates() {
+            if revoked.user_certificate == root_ca_cert_serial {
+                tokio::fs::remove_file(format!("{}/{}", &self.detee_cache_dir, cach_data.filename))
+                    .await?;
+                cach_data.filename = "".to_string();
+                // set to unix epoch
+                cach_data.timestamp = "1970-01-01 00:00:00.000000 UTC".to_string();
+            }
+        }
 
         Ok(())
     }
