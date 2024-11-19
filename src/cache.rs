@@ -270,16 +270,20 @@ impl FsCACHE {
     }
 
     async fn fetch_all_files(&self) -> Result<(), Box<dyn std::error::Error>> {
-        self.fetch_url_and_save(ROOT_CA_URL).await?;
-        self.fetch_url_and_save(ROOT_CRL_URL).await?;
-        self.fetch_url_and_save(QE_IDENT_URL).await?;
-        self.fetch_url_and_save(PCK_CRL_URL).await?;
-        self.fetch_all_tcb_json().await?;
+        let _ = tokio::join!(
+            self.fetch_all_tcb_json(),
+            self.fetch_url_and_save(ROOT_CA_URL.to_owned()),
+            self.fetch_url_and_save(ROOT_CA_URL.to_owned()),
+            self.fetch_url_and_save(ROOT_CRL_URL.to_owned()),
+            self.fetch_url_and_save(QE_IDENT_URL.to_owned()),
+            self.fetch_url_and_save(PCK_CRL_URL.to_owned())
+        );
 
         Ok(())
     }
 
-    async fn fetch_url_and_save(&self, url: &str) -> Result<(), Box<dyn std::error::Error>> {
+    async fn fetch_url_and_save(&self, url: String) -> Result<(), Box<dyn std::error::Error>> {
+        let data = reqwest::get(&url).await?.bytes().await?.to_vec();
         let mut cache_index: Vec<CacheD> = serde_json::from_str(
             &tokio::fs::read_to_string(&self.cached_json_path)
                 .await
@@ -297,7 +301,7 @@ impl FsCACHE {
             fmspc: None,
         };
 
-        let file_name = UrlToFileName.get(url).cloned().unwrap_or_else(|| {
+        let file_name = UrlToFileName.get(&url).cloned().unwrap_or_else(|| {
             let fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
             if fmspc.len() == 12 && u64::from_str_radix(&fmspc, 16).is_ok() {
                 cach_index_data.fmspc = Some(fmspc.clone());
@@ -307,7 +311,6 @@ impl FsCACHE {
             }
         });
 
-        let data = reqwest::get(url).await?.bytes().await?.to_vec();
         let _ = tokio::fs::File::create(format!("{}/{file_name}", &self.detee_cache_dir,))
             .await?
             .write(&data)
@@ -344,11 +347,26 @@ impl FsCACHE {
 
         dbg!(fmspc_list.len());
 
-        for fmspc_platform in fmspc_list {
-            println!(".");
-            self.fetch_url_and_save(&format!("{TCB_INFO_PREFIX_URL}{}", fmspc_platform.fmspc))
-                .await?
+        /* TODO: fix this concurrency issue
+                future not working as expected
+        */
+
+        let mut futs = vec![];
+
+        fmspc_list.iter().for_each(|fmspc_platform| {
+            print!(".");
+
+            futs.push(self.fetch_url_and_save(format!(
+                "{TCB_INFO_PREFIX_URL}{}",
+                fmspc_platform.fmspc.clone()
+            )));
+        });
+
+        for fut in futs {
+            print!("|");
+            fut.await?;
         }
+
         Ok(())
     }
 }
