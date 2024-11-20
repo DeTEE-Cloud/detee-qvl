@@ -46,7 +46,6 @@ struct CacheD {
     url: String,
     filename: String,
     timestamp: String,
-    fmspc: Option<String>,
 }
 
 pub struct FsCACHE {
@@ -111,15 +110,13 @@ impl FsCACHE {
                 url: url.to_string(),
                 filename: "".to_string(),
                 timestamp: Utc::now().to_string(),
-                fmspc: None,
             };
 
             let file_name = UrlToFileName.get(url).cloned().unwrap_or_else(|| {
-                let fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
+                let if_fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
 
-                if fmspc.len() == 12 && u64::from_str_radix(&fmspc, 16).is_ok() {
-                    cach_index_data.fmspc = Some(fmspc.clone());
-                    format!("TCB_{}.json", fmspc)
+                if if_fmspc.len() == 12 && u64::from_str_radix(&if_fmspc, 16).is_ok() {
+                    format!("TCB_{}.json", if_fmspc)
                 } else {
                     format!("unknown-{}", Utc::now().timestamp())
                 }
@@ -217,15 +214,13 @@ impl FsCACHE {
                 url: url.to_string(),
                 filename: "".to_string(),
                 timestamp: Utc::now().to_string(),
-                fmspc: None,
             };
 
             let file_name = {
-                let fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
+                let if_fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
 
-                if fmspc.len() == 12 && u64::from_str_radix(&fmspc, 16).is_ok() {
-                    cach_index_data.fmspc = Some(fmspc.clone());
-                    format!("TCB_{}.json", fmspc)
+                if if_fmspc.len() == 12 && u64::from_str_radix(&if_fmspc, 16).is_ok() {
+                    format!("TCB_{}.json", if_fmspc)
                 } else {
                     format!("unknown-{}", Utc::now().timestamp())
                 }
@@ -363,14 +358,12 @@ impl FsCACHE {
             url: url.to_string(),
             filename: "".to_string(),
             timestamp: Utc::now().to_string(),
-            fmspc: None,
         };
 
         let file_name = UrlToFileName.get(&url).cloned().unwrap_or_else(|| {
-            let fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
-            if fmspc.len() == 12 && u64::from_str_radix(&fmspc, 16).is_ok() {
-                cach_index_data.fmspc = Some(fmspc.clone());
-                format!("TCB_{}.json", fmspc)
+            let if_fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
+            if if_fmspc.len() == 12 && u64::from_str_radix(&if_fmspc, 16).is_ok() {
+                format!("TCB_{}.json", if_fmspc)
             } else {
                 format!("unknown-{}", Utc::now().timestamp())
             }
