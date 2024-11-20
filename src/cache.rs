@@ -111,7 +111,6 @@ impl FsCACHE {
                 vec![]
             });
         if let Some(cach_index_data) = cache_index.iter_mut().find(|cach_ele| cach_ele.url == url) {
-            // TODO: check timestamp and update if needed
             fs::read(format!(
                 "{}/{}",
                 &self.detee_cache_dir, cach_index_data.filename
@@ -295,14 +294,6 @@ impl FsCACHE {
 
         for cach_data in &mut cache_index {
             let last_cached = cach_data.timestamp.parse::<DateTime<Utc>>()?;
-            /*TODO: fix
-                    if root ca crl updated, it should validate the root ca
-                                    not like this
-            */
-            if cach_data.filename == *ROOT_CA_FILE_NAME {
-                self.validate_crl(cach_data, ROOT_CA_CRL_FILE_NAME.to_string())
-                    .await?;
-            }
             if Utc::now().signed_duration_since(last_cached) > Duration::days(1) {
                 println!("updating cache for {}", cach_data.filename);
                 let data = reqwest::get(&cach_data.url).await?.bytes().await?.to_vec();
@@ -316,6 +307,11 @@ impl FsCACHE {
                 .await?;
 
                 cach_data.timestamp = Utc::now().to_string();
+
+                if cach_data.filename == *ROOT_CA_CRL_FILE_NAME {
+                    self.validate_crl(cach_data, ROOT_CA_FILE_NAME.to_string())
+                        .await?;
+                }
             }
         }
 
@@ -392,16 +388,19 @@ impl FsCACHE {
 
     async fn validate_crl(
         &self,
-        cach_data: &mut CacheD,
-        crl_file_name: String,
+        crl_cache_data: &mut CacheD,
+        root_ca_file_name: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let crl_data = tokio::fs::read(format!("{}/{}", &self.detee_cache_dir, crl_file_name))
-            .await
-            .unwrap_or_default();
+        let crl_data = tokio::fs::read(format!(
+            "{}/{}",
+            &self.detee_cache_dir, crl_cache_data.filename
+        ))
+        .await
+        .unwrap_or_default();
         let crl = x509_parser::parse_x509_crl(&crl_data)?.1;
 
         let root_ca_data =
-            tokio::fs::read(format!("{}/{}", &self.detee_cache_dir, cach_data.filename))
+            tokio::fs::read(format!("{}/{root_ca_file_name}", &self.detee_cache_dir))
                 .await
                 .unwrap_or_default();
 
@@ -412,11 +411,30 @@ impl FsCACHE {
 
         for revoked in crl.iter_revoked_certificates() {
             if revoked.user_certificate == root_ca_cert_serial {
-                tokio::fs::remove_file(format!("{}/{}", &self.detee_cache_dir, cach_data.filename))
+                tokio::fs::remove_file(format!("{}/{root_ca_file_name}", &self.detee_cache_dir))
                     .await?;
-                cach_data.filename = "".to_string();
-                // set to unix epoch
-                cach_data.timestamp = "1970-01-01 00:00:00.000000 UTC".to_string();
+
+                let mut cache_index: Vec<CacheD> = serde_json::from_str(
+                    &tokio::fs::read_to_string(&self.cached_json_path)
+                        .await
+                        .unwrap_or_default(),
+                )
+                .unwrap_or(vec![]);
+
+                if let Some(cach_data) = cache_index
+                    .iter_mut()
+                    .find(|cach_ele| cach_ele.filename == root_ca_file_name)
+                {
+                    cach_data.filename = "".to_string();
+                    // set to unix epoch
+                    cach_data.timestamp = "1970-01-01 00:00:00.000000 UTC".to_string();
+
+                    tokio::fs::write(
+                        &self.cached_json_path,
+                        serde_json::to_string_pretty(&cache_index).unwrap(),
+                    )
+                    .await?;
+                }
             }
         }
 
