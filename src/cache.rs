@@ -466,22 +466,13 @@ impl FsCACHE {
             .json::<Vec<FmspcWithPlatform>>()
             .await?;
 
-        /* TODO: fix this concurrency issue
-                future not working as expected
-        */
-
-        let mut futs = vec![];
-
-        fmspc_list.iter().for_each(|fmspc_platform| {
-            futs.push(self.fetch_url_and_save(format!(
+        let _ = futures::future::join_all(fmspc_list.iter().map(|fmspc_platform| {
+            self.fetch_url_and_save(format!(
                 "{TCB_INFO_PREFIX_URL}{}",
                 fmspc_platform.fmspc.clone()
-            )));
-        });
-
-        for fut in futs {
-            fut.await?;
-        }
+            ))
+        }))
+        .await;
 
         Ok(())
     }

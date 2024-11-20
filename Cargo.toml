@@ -13,5 +13,4 @@ serde_json = "1.0.132"
 url = "2.5.3"
 x509-parser = "0.16.0"
 tokio = { version = "1.41.1", features = ["macros", "rt-multi-thread", "fs"] }
-
-# [dev-dependencies]
+futures = "0.3.31"
