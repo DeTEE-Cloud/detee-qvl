@@ -116,11 +116,7 @@ impl FsCACHE {
                 &self.detee_cache_dir, cach_index_data.filename
             ))
             .map_err(|e| {
-                QvlError::IoError(format!(
-                    "reading file : {} - {}",
-                    cach_index_data.filename,
-                    e.to_string()
-                ))
+                QvlError::IoError(format!("reading file : {} - {e}", cach_index_data.filename))
             })
         } else {
             let data = reqwest::blocking::get(url)?.bytes()?.to_vec();
@@ -142,21 +138,9 @@ impl FsCACHE {
             });
 
             let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
-                .map_err(|e| {
-                    QvlError::IoError(format!(
-                        "createing file : {} - {}",
-                        file_name,
-                        e.to_string()
-                    ))
-                })?
+                .map_err(|e| QvlError::IoError(format!("createing file : {file_name} - {e}")))?
                 .write(&data)
-                .map_err(|e| {
-                    QvlError::IoError(format!(
-                        "writing to file: {} - {}",
-                        file_name,
-                        e.to_string()
-                    ))
-                })?;
+                .map_err(|e| QvlError::IoError(format!("writing to file: {file_name} - {e}")))?;
 
             cach_index_data.filename = file_name;
             cache_index.push(cach_index_data);
@@ -255,17 +239,9 @@ impl FsCACHE {
             };
 
             let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
-                .map_err(|e| {
-                    QvlError::IoError(format!(
-                        "createing file : {} - {}",
-                        file_name,
-                        e.to_string()
-                    ))
-                })?
+                .map_err(|e| QvlError::IoError(format!("createing file : {file_name} - {e}")))?
                 .write(&data)
-                .map_err(|e| {
-                    QvlError::IoError(format!("writing file : {} - {}", file_name, e.to_string()))
-                })?;
+                .map_err(|e| QvlError::IoError(format!("writing file : {file_name} - {e}")))?;
 
             cach_index_data.filename = file_name;
             cache_index.push(cach_index_data);
@@ -369,18 +345,12 @@ impl FsCACHE {
         ))
         .await
         .map_err(|e| {
-            QvlError::IoError(format!(
-                "createing file : {TCB_CERT_CHAIN_FILE_NAME} - {}",
-                e.to_string()
-            ))
+            QvlError::IoError(format!("createing file : {TCB_CERT_CHAIN_FILE_NAME} - {e}"))
         })?
         .write(tcb_cert_chain_json.as_bytes())
         .await
         .map_err(|e| {
-            QvlError::IoError(format!(
-                "writing file : {TCB_CERT_CHAIN_FILE_NAME} - {}",
-                e.to_string()
-            ))
+            QvlError::IoError(format!("writing file : {TCB_CERT_CHAIN_FILE_NAME} - {e}"))
         })?;
 
         Ok(())
