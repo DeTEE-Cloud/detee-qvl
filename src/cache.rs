@@ -73,6 +73,19 @@ pub fn fetch_tcb_cert_chain_from_header(url: String) -> Result<Vec<u8>, QvlError
 
 impl FsCACHE {
     pub async fn init(&self) -> Result<(), Box<dyn std::error::Error>> {
+        // for tcb_cert_chain
+        if Path::new(&format!(
+            "{}/{TCB_CERT_CHAIN_FILE_NAME}",
+            &self.detee_cache_dir
+        ))
+        .exists()
+        {
+            let _ = self.validate_tcb_cert_chain().await;
+        } else {
+            self.get_tcb_cert_chain().await?;
+        }
+
+        // for all other caches
         if Path::new(&self.cached_json_path).exists() {
             let _ = self.validate_and_update_cache().await;
         } else if !Path::new(&self.detee_cache_dir).exists()
@@ -85,6 +98,7 @@ impl FsCACHE {
                 .await?;
             self.fetch_all_files().await?;
         }
+
         Ok(())
     }
 
@@ -261,6 +275,10 @@ impl FsCACHE {
 
         for cach_data in &mut cache_index {
             let last_cached = cach_data.timestamp.parse::<DateTime<Utc>>()?;
+            /*TODO: fix
+                    if root ca crl updated, it should validate the root ca
+                                    not like this
+            */
             if cach_data.filename == *ROOT_CA_FILE_NAME {
                 self.validate_crl(cach_data, ROOT_CA_CRL_FILE_NAME.to_string())
                     .await?;
@@ -290,12 +308,58 @@ impl FsCACHE {
         Ok(())
     }
 
-    /*
-    async fn get_tcb_cert_chain() -> Result<(), Box<dyn std::error::Error>> {
-        let url = format!("{TCB_INFO_PREFIX_URL}00A067110000");
-        todo!()
+    async fn validate_tcb_cert_chain(&self) -> Result<(), Box<dyn std::error::Error>> {
+        match serde_json::from_str::<TcbCertChain>(
+            &tokio::fs::read_to_string(format!(
+                "{}/{TCB_CERT_CHAIN_FILE_NAME}",
+                &self.detee_cache_dir
+            ))
+            .await
+            .unwrap_or_default(),
+        ) {
+            Ok(tcb_cache) => {
+                let last_tcb_cached = tcb_cache.timestamp.parse::<DateTime<Utc>>()?;
+                if Utc::now().signed_duration_since(last_tcb_cached) > Duration::days(1) {
+                    self.get_tcb_cert_chain().await?
+                }
+            }
+            _ => self.get_tcb_cert_chain().await?,
+        }
+        Ok(())
     }
-    */
+
+    async fn get_tcb_cert_chain(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let url = format!("{TCB_INFO_PREFIX_URL}00A067110000");
+
+        let headers = reqwest::get(&url).await?.headers().clone();
+        let cert_chain_header =
+            headers
+                .get("tcb-info-issuer-chain")
+                .ok_or(QvlError::ReqwestError(
+                    "could not find tcb-info-issuer-chain header".to_string(),
+                ))?;
+
+        let tcb_cert_chain_json = serde_json::to_string_pretty(&TcbCertChain {
+            tcb_cert_chain_encoded: cert_chain_header.clone().to_str().unwrap().to_string(),
+            timestamp: Utc::now().to_string(),
+            url: url.clone(),
+        })
+        .unwrap();
+
+        let _ = tokio::fs::File::create(format!(
+            "{}/{TCB_CERT_CHAIN_FILE_NAME}",
+            &self.detee_cache_dir
+        ))
+        .await
+        // TODO: fix error management
+        .unwrap()
+        .write(tcb_cert_chain_json.as_bytes())
+        .await
+        .unwrap();
+
+        Ok(())
+    }
+
     async fn validate_crl(
         &self,
         cach_data: &mut CacheD,
