@@ -20,11 +20,15 @@ pub const TCB_INFO_PREFIX_URL: &str =
 
 pub const PCK_CRL_URL: &str =
     "https://api.trustedservices.intel.com/sgx/certification/v4/pckcrl?ca=processor&encoding=der";
-pub const TCB_00A067110000: &str =
-    "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=00A067110000";
+
+const FMSPC_LIST_URL: &str = "https://api.trustedservices.intel.com/sgx/certification/v4/fmspcs";
 
 const ROOT_CA_FILE_NAME: &str = "RootCA.pem";
 const ROOT_CA_CRL_FILE_NAME: &str = "RootCACRL.der";
+const TCB_CERT_CHAIN_FILE_NAME: &str = "tcb_cert_chain.json";
+
+const CACHE_INDEX_FILE: &str = "cached.json";
+const CACHE_DIR: &str = "cache";
 
 lazy_static! {
     static ref UrlToFileName: HashMap<String, String> = {
@@ -36,9 +40,6 @@ lazy_static! {
         database
     };
 }
-
-const CACHE_INDEX_FILE: &str = "cached.json";
-const CACHE_DIR: &str = "cache";
 
 #[derive(Serialize, Deserialize, Default, Debug, Clone)]
 struct CacheD {
@@ -57,10 +58,9 @@ impl Default for FsCACHE {
     fn default() -> Self {
         let home = home::home_dir().unwrap().to_string_lossy().into_owned();
         let detee_dir = std::env::var("DETEE_DIR").unwrap_or(format!("{home}/.detee"));
-        let detee_cache_dir = format!("{detee_dir}/{CACHE_DIR}");
         Self {
             detee_cache_dir: format!("{detee_dir}/{CACHE_DIR}"),
-            cached_json_path: format!("{detee_cache_dir}/{CACHE_INDEX_FILE}"),
+            cached_json_path: format!("{detee_dir}/{CACHE_DIR}/{CACHE_INDEX_FILE}"),
         }
     }
 }
@@ -146,105 +146,110 @@ impl FsCACHE {
     }
 }
 
+#[derive(Serialize, Deserialize, Default, Debug, Clone)]
+struct TcbCertChain {
+    tcb_cert_chain_encoded: String,
+    timestamp: String,
+    url: String,
+}
+
 impl FsCACHE {
     fn get_header_by_url(&self, url: String) -> Result<Vec<u8>, QvlError> {
-        match fs::read(format!("{}/tcb_cert_chain", &self.detee_cache_dir)) {
-            Ok(data) => {
-                /* TODO:
-                        save it as json
-                        {
-                            data:tcb_cert_chain_encoded,
-                            timestamp: Utc::now().to_string()
-                            url: url
-                        }
-                */
-                Ok(data)
-            }
-            _ => {
-                let mut cache_index: Vec<CacheD> = serde_json::from_str(
-                    &fs::read_to_string(&self.cached_json_path).unwrap_or_default(),
-                )
+        match serde_json::from_str::<TcbCertChain>(
+            &fs::read_to_string(format!(
+                "{}/{TCB_CERT_CHAIN_FILE_NAME}",
+                &self.detee_cache_dir
+            ))
+            .unwrap_or_default(),
+        ) {
+            Ok(data) => Ok(data.tcb_cert_chain_encoded.as_bytes().to_vec()),
+            _ => self.fetch_header_by_url(url),
+        }
+    }
+
+    fn fetch_header_by_url(&self, url: String) -> Result<Vec<u8>, QvlError> {
+        let response = reqwest::blocking::get(&url)?;
+
+        let headers = response.headers().clone();
+
+        let cert_chain_header =
+            headers
+                .get("tcb-info-issuer-chain")
+                .ok_or(QvlError::ReqwestError(
+                    "could not find tcb-info-issuer-chain header".to_string(),
+                ))?;
+
+        let tcb_cert_chain_json = serde_json::to_string_pretty(&TcbCertChain {
+            tcb_cert_chain_encoded: cert_chain_header.clone().to_str().unwrap().to_string(),
+            timestamp: Utc::now().to_string(),
+            url: url.clone(),
+        })
+        .unwrap();
+
+        let _ = File::create(format!(
+            "{}/{TCB_CERT_CHAIN_FILE_NAME}",
+            &self.detee_cache_dir
+        ))
+        .unwrap()
+        .write(tcb_cert_chain_json.as_bytes())
+        .unwrap();
+
+        let mut cache_index: Vec<CacheD> =
+            serde_json::from_str(&fs::read_to_string(&self.cached_json_path).unwrap_or_default())
                 .unwrap_or_else(|_| {
                     fs::create_dir_all(&self.detee_cache_dir).unwrap();
                     vec![]
                 });
-                let response = reqwest::blocking::get(&url)?;
 
-                let headers = response.headers().clone();
-                let data = response.bytes()?.to_vec();
+        let data = response.bytes()?.to_vec();
+        if let Some(cach_index_data) = cache_index.iter_mut().find(|cach_ele| cach_ele.url == url) {
+            cach_index_data.timestamp = Utc::now().to_string();
 
-                let cert_chain_header = headers
-                    .get("tcb-info-issuer-chain")
-                    .ok_or(QvlError::ReqwestError(
-                        "could not find tcb-info-issuer-chain header".to_string(),
-                    ))?
-                    .as_bytes()
-                    .to_vec();
+            let _ = File::create(format!(
+                "{}/{}",
+                &self.detee_cache_dir, cach_index_data.filename
+            ))
+            .unwrap()
+            .write(&data)
+            .unwrap();
+        } else {
+            let mut cach_index_data = CacheD {
+                url: url.to_string(),
+                filename: "".to_string(),
+                timestamp: Utc::now().to_string(),
+                fmspc: None,
+            };
 
-                // TODO: save it as json
-                let _ = File::create(format!("{}/tcb_cert_chain_encoded", &self.detee_cache_dir))
-                    .unwrap()
-                    .write(&cert_chain_header)
-                    .unwrap();
+            let file_name = {
+                let fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
 
-                if let Some(cach_index_data) =
-                    cache_index.iter_mut().find(|cach_ele| cach_ele.url == url)
-                {
-                    cach_index_data.timestamp = Utc::now().to_string();
-
-                    let _ = File::create(format!(
-                        "{}/{}",
-                        &self.detee_cache_dir, cach_index_data.filename
-                    ))
-                    .unwrap()
-                    .write(&data)
-                    .unwrap();
-
-                    fs::write(
-                        &self.cached_json_path,
-                        serde_json::to_string_pretty(&cache_index).unwrap(),
-                    )
-                    .map_err(|e| QvlError::OtherError(e.to_string()))?;
+                if fmspc.len() == 12 && u64::from_str_radix(&fmspc, 16).is_ok() {
+                    cach_index_data.fmspc = Some(fmspc.clone());
+                    format!("TCB_{}.json", fmspc)
                 } else {
-                    let mut cach_index_data = CacheD {
-                        url: url.to_string(),
-                        filename: "".to_string(),
-                        timestamp: Utc::now().to_string(),
-                        fmspc: None,
-                    };
-
-                    let file_name = {
-                        let fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
-
-                        if fmspc.len() == 12 && u64::from_str_radix(&fmspc, 16).is_ok() {
-                            cach_index_data.fmspc = Some(fmspc.clone());
-                            format!("TCB_{}.json", fmspc)
-                        } else {
-                            format!("unknown-{}", Utc::now().timestamp())
-                        }
-                    };
-
-                    let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
-                        // TODO: error handling
-                        // .map_err(|e| QvlError::OtherError(e.to_string()))?
-                        .unwrap()
-                        .write(&data)
-                        // .map_err(|e| QvlError::OtherError(e.to_string()))?;
-                        .unwrap();
-
-                    cach_index_data.filename = file_name;
-                    cache_index.push(cach_index_data);
-
-                    fs::write(
-                        &self.cached_json_path,
-                        serde_json::to_string_pretty(&cache_index).unwrap(),
-                    )
-                    .map_err(|e| QvlError::OtherError(e.to_string()))?;
+                    format!("unknown-{}", Utc::now().timestamp())
                 }
+            };
 
-                Ok(cert_chain_header)
-            }
+            let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
+                // TODO: error handling
+                // .map_err(|e| QvlError::OtherError(e.to_string()))?
+                .unwrap()
+                .write(&data)
+                // .map_err(|e| QvlError::OtherError(e.to_string()))?;
+                .unwrap();
+
+            cach_index_data.filename = file_name;
+            cache_index.push(cach_index_data);
         }
+
+        fs::write(
+            &self.cached_json_path,
+            serde_json::to_string_pretty(&cache_index).unwrap(),
+        )
+        .map_err(|e| QvlError::OtherError(e.to_string()))?;
+
+        Ok(cert_chain_header.as_bytes().to_vec())
     }
 
     async fn validate_and_update_cache(&self) -> Result<(), Box<dyn std::error::Error>> {
@@ -290,6 +295,12 @@ impl FsCACHE {
         Ok(())
     }
 
+    /*
+    async fn get_tcb_cert_chain() -> Result<(), Box<dyn std::error::Error>> {
+        let url = format!("{TCB_INFO_PREFIX_URL}00A067110000");
+        todo!()
+    }
+    */
     async fn validate_crl(
         &self,
         cach_data: &mut CacheD,
@@ -393,13 +404,10 @@ impl FsCACHE {
             fmspc: String,
         }
 
-        let fmspc_list =
-            reqwest::get("https://api.trustedservices.intel.com/sgx/certification/v4/fmspcs")
-                .await?
-                .json::<Vec<FmspcWithPlatform>>()
-                .await?;
-
-        dbg!(fmspc_list.len());
+        let fmspc_list = reqwest::get(FMSPC_LIST_URL)
+            .await?
+            .json::<Vec<FmspcWithPlatform>>()
+            .await?;
 
         /* TODO: fix this concurrency issue
                 future not working as expected
