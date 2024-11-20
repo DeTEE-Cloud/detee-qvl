@@ -19,6 +19,7 @@ pub enum QvlError {
     CrlExtension(String),
     ReqwestError(String),
     CertificateChainError(String),
+    IoError(String),
 }
 
 impl Display for QvlError {
@@ -34,6 +35,7 @@ impl Display for QvlError {
             Self::CrlExtension(err) => write!(f, "QvlError: CrlExtension({err})"),
             Self::ReqwestError(err) => write!(f, "QvlError: ReqwestError({err})"),
             Self::CertificateChainError(err) => write!(f, "QvlError: CertificateChainError({err})"),
+            Self::IoError(err) => write!(f, "QvlError: IoError({err})"),
         }
     }
 }
