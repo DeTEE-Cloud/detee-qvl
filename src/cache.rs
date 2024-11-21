@@ -8,6 +8,7 @@ use std::{
     path::Path,
 };
 use tokio::io::AsyncWriteExt;
+use ureq;
 
 use crate::error::QvlError;
 
@@ -119,7 +120,11 @@ impl FsCACHE {
                 QvlError::IoError(format!("reading file : {} - {e}", cach_index_data.filename))
             })
         } else {
-            let data = reqwest::blocking::get(url)?.bytes()?.to_vec();
+            let mut res = ureq::get(url)
+                .call()
+                .map_err(|e| QvlError::Ureq(format!("fetching data by url: {url} - {e}")))?;
+
+            let data = res.body_mut().read_to_vec().unwrap();
 
             let mut cach_index_data = CacheD {
                 url: url.to_string(),
@@ -177,19 +182,30 @@ impl FsCACHE {
     }
 
     fn fetch_header_by_url(&self, url: String) -> Result<Vec<u8>, QvlError> {
-        let response = reqwest::blocking::get(&url)?;
+        let mut response = ureq::get(&url)
+            .call()
+            .map_err(|e| QvlError::Ureq(format!("fetching header by url: {url} - {e}")))?;
 
-        let headers = response.headers().clone();
+        let data = response
+            .body_mut()
+            .read_to_vec()
+            .map_err(|e| QvlError::Ureq(format!("reading response body to vec: {e}")))?;
 
-        let cert_chain_header =
-            headers
-                .get("tcb-info-issuer-chain")
-                .ok_or(QvlError::ReqwestError(
-                    "could not find tcb-info-issuer-chain header".to_string(),
-                ))?;
+        let cert_chain_header = response
+            .headers()
+            .get("tcb-info-issuer-chain")
+            .ok_or(QvlError::Ureq(
+                "could not find tcb-info-issuer-chain header".to_string(),
+            ))?
+            .to_str()
+            .map_err(|e| {
+                QvlError::Ureq(format!(
+                    "converting tcb-info-issuer-chain header to string: {e}"
+                ))
+            })?;
 
         let tcb_cert_chain_json = serde_json::to_string_pretty(&TcbCertChain {
-            tcb_cert_chain_encoded: cert_chain_header.clone().to_str().unwrap().to_string(),
+            tcb_cert_chain_encoded: cert_chain_header.to_string(),
             timestamp: Utc::now().to_string(),
             url: url.clone(),
         })
@@ -210,7 +226,6 @@ impl FsCACHE {
                     vec![]
                 });
 
-        let data = response.bytes()?.to_vec();
         if let Some(cach_index_data) = cache_index.iter_mut().find(|cach_ele| cach_ele.url == url) {
             cach_index_data.timestamp = Utc::now().to_string();
 
