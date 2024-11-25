@@ -51,7 +51,6 @@ struct CacheD {
 
 pub struct FsCACHE {
     detee_cache_dir: String,
-    cached_json_path: String,
 }
 
 impl Default for FsCACHE {
@@ -60,7 +59,6 @@ impl Default for FsCACHE {
         let detee_dir = std::env::var("DETEE_DIR").unwrap_or(format!("{home}/.detee"));
         Self {
             detee_cache_dir: format!("{detee_dir}/{CACHE_DIR}"),
-            cached_json_path: format!("{detee_dir}/{CACHE_DIR}/{CACHE_INDEX_FILE}"),
         }
     }
 }
@@ -74,6 +72,22 @@ pub fn fetch_tcb_cert_chain_from_header(url: String) -> Result<Vec<u8>, QvlError
 
 impl FsCACHE {
     pub async fn init(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
+
+        // for all other caches
+        if Path::new(&cache_index_path).exists() {
+            let _ = self.validate_and_update_cache().await;
+        } else if !Path::new(&self.detee_cache_dir).exists()
+            || !Path::new(&cache_index_path).exists()
+        {
+            tokio::fs::create_dir_all(&self.detee_cache_dir).await?;
+            let _ = tokio::fs::File::create(&cache_index_path)
+                .await?
+                .write(b"[]")
+                .await?;
+            self.fetch_all_files().await?;
+        }
+
         // for tcb_cert_chain
         if Path::new(&format!(
             "{}/{TCB_CERT_CHAIN_FILE_NAME}",
@@ -86,25 +100,12 @@ impl FsCACHE {
             self.get_tcb_cert_chain().await?;
         }
 
-        // for all other caches
-        if Path::new(&self.cached_json_path).exists() {
-            let _ = self.validate_and_update_cache().await;
-        } else if !Path::new(&self.detee_cache_dir).exists()
-            || !Path::new(&self.cached_json_path).exists()
-        {
-            tokio::fs::create_dir_all(&self.detee_cache_dir).await?;
-            let _ = tokio::fs::File::create(&self.cached_json_path)
-                .await?
-                .write(b"[]")
-                .await?;
-            self.fetch_all_files().await?;
-        }
-
         Ok(())
     }
 
     fn get_by_url(&self, url: &str) -> Result<Vec<u8>, QvlError> {
-        let cache_json_str = fs::read_to_string(&self.cached_json_path).unwrap_or_default();
+        let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
+        let cache_json_str = fs::read_to_string(&cache_index_path).unwrap_or_default();
 
         let mut cache_index: Vec<CacheD> =
             serde_json::from_str(&cache_json_str).unwrap_or_else(|_| {
@@ -151,7 +152,7 @@ impl FsCACHE {
             cache_index.push(cach_index_data);
 
             fs::write(
-                &self.cached_json_path,
+                &cache_index_path,
                 serde_json::to_string_pretty(&cache_index).unwrap(),
             )
             .map_err(|e| QvlError::OtherError(e.to_string()))?;
@@ -182,6 +183,8 @@ impl FsCACHE {
     }
 
     fn fetch_header_by_url(&self, url: String) -> Result<Vec<u8>, QvlError> {
+        let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
+
         let mut response = ureq::get(&url)
             .call()
             .map_err(|e| QvlError::Ureq(format!("fetching header by url: {url} - {e}")))?;
@@ -220,7 +223,7 @@ impl FsCACHE {
         .unwrap();
 
         let mut cache_index: Vec<CacheD> =
-            serde_json::from_str(&fs::read_to_string(&self.cached_json_path).unwrap_or_default())
+            serde_json::from_str(&fs::read_to_string(&cache_index_path).unwrap_or_default())
                 .unwrap_or_else(|_| {
                     fs::create_dir_all(&self.detee_cache_dir).unwrap();
                     vec![]
@@ -263,7 +266,7 @@ impl FsCACHE {
         }
 
         fs::write(
-            &self.cached_json_path,
+            &cache_index_path,
             serde_json::to_string_pretty(&cache_index).unwrap(),
         )
         .map_err(|e| QvlError::OtherError(e.to_string()))?;
@@ -272,8 +275,9 @@ impl FsCACHE {
     }
 
     async fn validate_and_update_cache(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
         let mut cache_index: Vec<CacheD> = serde_json::from_str(
-            &tokio::fs::read_to_string(&self.cached_json_path)
+            &tokio::fs::read_to_string(&cache_index_path)
                 .await
                 .unwrap_or_default(),
         )
@@ -307,7 +311,7 @@ impl FsCACHE {
         }
 
         tokio::fs::write(
-            &self.cached_json_path,
+            &cache_index_path,
             serde_json::to_string_pretty(&cache_index).unwrap(),
         )
         .await?;
@@ -376,6 +380,7 @@ impl FsCACHE {
         crl_cache_data: &mut CacheD,
         root_ca_file_name: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
         let crl_data = tokio::fs::read(format!(
             "{}/{}",
             &self.detee_cache_dir, crl_cache_data.filename
@@ -400,7 +405,7 @@ impl FsCACHE {
                     .await?;
 
                 let mut cache_index: Vec<CacheD> = serde_json::from_str(
-                    &tokio::fs::read_to_string(&self.cached_json_path)
+                    &tokio::fs::read_to_string(&cache_index_path)
                         .await
                         .unwrap_or_default(),
                 )
@@ -415,7 +420,7 @@ impl FsCACHE {
                     cach_data.timestamp = "1970-01-01 00:00:00.000000 UTC".to_string();
 
                     tokio::fs::write(
-                        &self.cached_json_path,
+                        &cache_index_path,
                         serde_json::to_string_pretty(&cache_index).unwrap(),
                     )
                     .await?;
@@ -440,9 +445,10 @@ impl FsCACHE {
     }
 
     async fn fetch_url_and_save(&self, url: String) -> Result<(), Box<dyn std::error::Error>> {
+        let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
         let data = reqwest::get(&url).await?.bytes().await?.to_vec();
         let mut cache_index: Vec<CacheD> = serde_json::from_str(
-            &tokio::fs::read_to_string(&self.cached_json_path)
+            &tokio::fs::read_to_string(&cache_index_path)
                 .await
                 .unwrap_or_default(),
         )
@@ -480,7 +486,7 @@ impl FsCACHE {
         }
 
         tokio::fs::write(
-            &self.cached_json_path,
+            &cache_index_path,
             serde_json::to_string_pretty(&cache_index).unwrap(),
         )
         .await?;
