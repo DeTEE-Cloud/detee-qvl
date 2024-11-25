@@ -1,13 +1,12 @@
 use chrono::{DateTime, Duration, Utc};
-use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
     fs::{self, File},
     io::Write,
     path::Path,
 };
 use tokio::io::AsyncWriteExt;
+use twox_hash::XxHash64;
 use ureq;
 
 use crate::error::QvlError;
@@ -31,17 +30,6 @@ const TCB_CERT_CHAIN_FILE_NAME: &str = "tcb_cert_chain.json";
 const CACHE_INDEX_FILE: &str = "cached.json";
 const CACHE_DIR: &str = "cache";
 
-lazy_static! {
-    static ref UrlToFileName: HashMap<String, String> = {
-        let mut database = HashMap::new();
-        database.insert(ROOT_CA_URL.to_string(), ROOT_CA_FILE_NAME.to_string());
-        database.insert(ROOT_CRL_URL.to_string(), ROOT_CA_CRL_FILE_NAME.to_string());
-        database.insert(QE_IDENT_URL.to_string(), "qe_identity.json".to_string());
-        database.insert(PCK_CRL_URL.to_string(), "ProcessorCACRL.der".to_string());
-        database
-    };
-}
-
 #[derive(Serialize, Deserialize, Default, Debug, Clone)]
 struct CacheD {
     url: String,
@@ -50,11 +38,13 @@ struct CacheD {
 }
 
 pub struct FsCACHE {
+    // TODO: keep index in memory
     detee_cache_dir: String,
 }
 
 impl Default for FsCACHE {
     fn default() -> Self {
+        // TODO: load index into memory
         let home = home::home_dir().unwrap().to_string_lossy().into_owned();
         let detee_dir = std::env::var("DETEE_DIR").unwrap_or(format!("{home}/.detee"));
         Self {
@@ -62,6 +52,13 @@ impl Default for FsCACHE {
         }
     }
 }
+/* TODO: write index to disk while dropping FsCACHE
+impl Drop for FsCACHE {
+    fn drop(&mut self) {
+        // write index to disk
+    }
+}
+*/
 
 pub fn fetch_data(url: &str) -> Result<Vec<u8>, QvlError> {
     FsCACHE::default().get_by_url(url)
@@ -133,15 +130,7 @@ impl FsCACHE {
                 timestamp: Utc::now().to_string(),
             };
 
-            let file_name = UrlToFileName.get(url).cloned().unwrap_or_else(|| {
-                let if_fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
-
-                if if_fmspc.len() == 12 && u64::from_str_radix(&if_fmspc, 16).is_ok() {
-                    format!("TCB_{}.json", if_fmspc)
-                } else {
-                    format!("unknown-{}", Utc::now().timestamp())
-                }
-            });
+            let file_name = url_into_cache_filename_hash(url);
 
             let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
                 .map_err(|e| QvlError::IoError(format!("createing file : {file_name} - {e}")))?
@@ -432,6 +421,7 @@ impl FsCACHE {
     }
 
     async fn fetch_all_files(&self) -> Result<(), Box<dyn std::error::Error>> {
+        // TODO: fix async write to index json
         let _ = tokio::join!(
             self.fetch_all_tcb_json(),
             self.fetch_url_and_save(ROOT_CA_URL.to_owned()),
@@ -463,14 +453,7 @@ impl FsCACHE {
             timestamp: Utc::now().to_string(),
         };
 
-        let file_name = UrlToFileName.get(&url).cloned().unwrap_or_else(|| {
-            let if_fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
-            if if_fmspc.len() == 12 && u64::from_str_radix(&if_fmspc, 16).is_ok() {
-                format!("TCB_{}.json", if_fmspc)
-            } else {
-                format!("unknown-{}", Utc::now().timestamp())
-            }
-        });
+        let file_name = url_into_cache_filename_hash(&url);
 
         let _ = tokio::fs::File::create(format!("{}/{file_name}", &self.detee_cache_dir,))
             .await?
@@ -515,4 +498,8 @@ impl FsCACHE {
 
         Ok(())
     }
+}
+
+fn url_into_cache_filename_hash(url: &str) -> String {
+    XxHash64::oneshot(0, url.as_bytes()).to_string()
 }
