@@ -25,7 +25,6 @@ const FMSPC_LIST_URL: &str = "https://api.trustedservices.intel.com/sgx/certific
 
 const ROOT_CA_FILE_NAME: &str = "RootCA.pem";
 const ROOT_CA_CRL_FILE_NAME: &str = "RootCACRL.der";
-const TCB_CERT_CHAIN_FILE_NAME: &str = "tcb_cert_chain.json";
 
 const CACHE_INDEX_FILE: &str = "cached.json";
 const CACHE_DIR: &str = "cache";
@@ -35,11 +34,15 @@ struct CacheD {
     url: String,
     filename: String,
     timestamp: String,
+    tcb_cert_chain_encoded: Option<String>,
 }
+
+// TODO: integrate proper logging on every action
 
 pub struct FsCACHE {
     // TODO: keep index in memory
     detee_cache_dir: String,
+    // cache_index: Vec<CacheD>,
 }
 
 impl Default for FsCACHE {
@@ -71,7 +74,6 @@ impl FsCACHE {
     pub async fn init(&self) -> Result<(), Box<dyn std::error::Error>> {
         let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
 
-        // for all other caches
         if Path::new(&cache_index_path).exists() {
             let _ = self.validate_and_update_cache().await;
         } else if !Path::new(&self.detee_cache_dir).exists()
@@ -85,182 +87,132 @@ impl FsCACHE {
             self.fetch_all_files().await?;
         }
 
-        // for tcb_cert_chain
-        if Path::new(&format!(
-            "{}/{TCB_CERT_CHAIN_FILE_NAME}",
-            &self.detee_cache_dir
-        ))
-        .exists()
-        {
-            let _ = self.validate_tcb_cert_chain().await;
-        } else {
-            self.get_tcb_cert_chain().await?;
-        }
-
         Ok(())
     }
 
     fn get_by_url(&self, url: &str) -> Result<Vec<u8>, QvlError> {
+        match fs::read(format!(
+            "{}/{}",
+            &self.detee_cache_dir,
+            url_into_cache_filename_hash(url)
+        )) {
+            Ok(data) => Ok(data),
+            _ => self.cache_miss(url),
+        }
+    }
+
+    fn cache_miss(&self, url: &str) -> Result<Vec<u8>, QvlError> {
         let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
         let cache_json_str = fs::read_to_string(&cache_index_path).unwrap_or_default();
-
         let mut cache_index: Vec<CacheD> =
             serde_json::from_str(&cache_json_str).unwrap_or_else(|_| {
                 fs::create_dir_all(&self.detee_cache_dir).unwrap();
                 vec![]
             });
-        if let Some(cach_index_data) = cache_index.iter_mut().find(|cach_ele| cach_ele.url == url) {
-            fs::read(format!(
-                "{}/{}",
-                &self.detee_cache_dir, cach_index_data.filename
-            ))
-            .map_err(|e| {
-                QvlError::IoError(format!("reading file : {} - {e}", cach_index_data.filename))
-            })
-        } else {
-            let mut res = ureq::get(url)
-                .call()
-                .map_err(|e| QvlError::Ureq(format!("fetching data by url: {url} - {e}")))?;
 
-            let data = res.body_mut().read_to_vec().unwrap();
+        let file_name = url_into_cache_filename_hash(url);
 
-            let mut cach_index_data = CacheD {
-                url: url.to_string(),
-                filename: "".to_string(),
-                timestamp: Utc::now().to_string(),
-            };
+        let cach_data_index = cache_index
+            .iter()
+            .position(|cach_ele| cach_ele.url == url)
+            .unwrap_or_else(|| {
+                let new_cache_entry = CacheD {
+                    url: url.to_string(),
+                    filename: file_name.clone(),
+                    timestamp: Utc::now().to_string(),
+                    tcb_cert_chain_encoded: None,
+                };
 
-            let file_name = url_into_cache_filename_hash(url);
+                cache_index.push(new_cache_entry);
+                cache_index.len() - 1
+            });
 
-            let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
-                .map_err(|e| QvlError::IoError(format!("createing file : {file_name} - {e}")))?
-                .write(&data)
-                .map_err(|e| QvlError::IoError(format!("writing to file: {file_name} - {e}")))?;
-
-            cach_index_data.filename = file_name;
-            cache_index.push(cach_index_data);
-
-            fs::write(
-                &cache_index_path,
-                serde_json::to_string_pretty(&cache_index).unwrap(),
-            )
-            .map_err(|e| QvlError::OtherError(e.to_string()))?;
-            Ok(data)
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Default, Debug, Clone)]
-struct TcbCertChain {
-    tcb_cert_chain_encoded: String,
-    timestamp: String,
-    url: String,
-}
-
-impl FsCACHE {
-    fn get_header_by_url(&self, url: String) -> Result<Vec<u8>, QvlError> {
-        match serde_json::from_str::<TcbCertChain>(
-            &fs::read_to_string(format!(
-                "{}/{TCB_CERT_CHAIN_FILE_NAME}",
-                &self.detee_cache_dir
-            ))
-            .unwrap_or_default(),
-        ) {
-            Ok(data) => Ok(data.tcb_cert_chain_encoded.as_bytes().to_vec()),
-            _ => self.fetch_header_by_url(url),
-        }
-    }
-
-    fn fetch_header_by_url(&self, url: String) -> Result<Vec<u8>, QvlError> {
-        let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
-
-        let mut response = ureq::get(&url)
-            .call()
-            .map_err(|e| QvlError::Ureq(format!("fetching header by url: {url} - {e}")))?;
-
-        let data = response
-            .body_mut()
-            .read_to_vec()
-            .map_err(|e| QvlError::Ureq(format!("reading response body to vec: {e}")))?;
-
-        let cert_chain_header = response
-            .headers()
-            .get("tcb-info-issuer-chain")
-            .ok_or(QvlError::Ureq(
-                "could not find tcb-info-issuer-chain header".to_string(),
-            ))?
-            .to_str()
-            .map_err(|e| {
-                QvlError::Ureq(format!(
-                    "converting tcb-info-issuer-chain header to string: {e}"
-                ))
-            })?;
-
-        let tcb_cert_chain_json = serde_json::to_string_pretty(&TcbCertChain {
-            tcb_cert_chain_encoded: cert_chain_header.to_string(),
-            timestamp: Utc::now().to_string(),
-            url: url.clone(),
-        })
-        .unwrap();
-
-        let _ = File::create(format!(
-            "{}/{TCB_CERT_CHAIN_FILE_NAME}",
-            &self.detee_cache_dir
-        ))
-        .unwrap()
-        .write(tcb_cert_chain_json.as_bytes())
-        .unwrap();
-
-        let mut cache_index: Vec<CacheD> =
-            serde_json::from_str(&fs::read_to_string(&cache_index_path).unwrap_or_default())
-                .unwrap_or_else(|_| {
-                    fs::create_dir_all(&self.detee_cache_dir).unwrap();
-                    vec![]
-                });
-
-        if let Some(cach_index_data) = cache_index.iter_mut().find(|cach_ele| cach_ele.url == url) {
-            cach_index_data.timestamp = Utc::now().to_string();
-
-            let _ = File::create(format!(
-                "{}/{}",
-                &self.detee_cache_dir, cach_index_data.filename
-            ))
-            .unwrap()
-            .write(&data)
-            .unwrap();
-        } else {
-            let mut cach_index_data = CacheD {
-                url: url.to_string(),
-                filename: "".to_string(),
-                timestamp: Utc::now().to_string(),
-            };
-
-            let file_name = {
-                let if_fmspc = url.split("?fmspc=").nth(1).unwrap_or_default().to_string();
-
-                if if_fmspc.len() == 12 && u64::from_str_radix(&if_fmspc, 16).is_ok() {
-                    format!("TCB_{}.json", if_fmspc)
-                } else {
-                    format!("unknown-{}", Utc::now().timestamp())
-                }
-            };
-
-            let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
-                .map_err(|e| QvlError::IoError(format!("createing file : {file_name} - {e}")))?
-                .write(&data)
-                .map_err(|e| QvlError::IoError(format!("writing file : {file_name} - {e}")))?;
-
-            cach_index_data.filename = file_name;
-            cache_index.push(cach_index_data);
-        }
+        self.fetch_and_write_data_sync(&mut cache_index[cach_data_index])?;
 
         fs::write(
             &cache_index_path,
             serde_json::to_string_pretty(&cache_index).unwrap(),
         )
-        .map_err(|e| QvlError::OtherError(e.to_string()))?;
+        .map_err(|e| {
+            QvlError::IoError(format!("writing index to disk: {CACHE_INDEX_FILE} - {e}"))
+        })?;
 
-        Ok(cert_chain_header.as_bytes().to_vec())
+        fs::read(format!("{}/{file_name}", &self.detee_cache_dir))
+            .map_err(|e| QvlError::IoError(format!("reading file : {file_name} - {e}")))
+    }
+
+    fn fetch_and_write_data_sync(&self, cache_data: &mut CacheD) -> Result<(), QvlError> {
+        let url = cache_data.url.as_str();
+        let mut res = ureq::get(url)
+            .call()
+            .map_err(|e| QvlError::Ureq(format!("fetching data by url: {url} - {e}")))?;
+
+        let data = res
+            .body_mut()
+            .read_to_vec()
+            .map_err(|e| QvlError::Ureq(format!("reading response body to vec: {e}")))?;
+
+        let cert_chain_header = res
+            .headers()
+            .get("tcb-info-issuer-chain")
+            .map(|chain| chain.to_str().unwrap_or_default().to_string());
+
+        cache_data.tcb_cert_chain_encoded = cert_chain_header;
+
+        let file_name = url_into_cache_filename_hash(url);
+
+        let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
+            .map_err(|e| QvlError::IoError(format!("createing file : {file_name} - {e}")))?
+            .write(&data)
+            .map_err(|e| QvlError::IoError(format!("writing to file: {file_name} - {e}")))?;
+
+        Ok(())
+    }
+}
+
+impl FsCACHE {
+    fn get_header_by_url(&self, url: String) -> Result<Vec<u8>, QvlError> {
+        let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
+        let cache_json_str = fs::read_to_string(&cache_index_path).unwrap_or_default();
+        let mut cache_index: Vec<CacheD> =
+            serde_json::from_str(&cache_json_str).unwrap_or_else(|_| {
+                fs::create_dir_all(&self.detee_cache_dir).unwrap();
+                vec![]
+            });
+
+        let file_name = url_into_cache_filename_hash(&url);
+
+        let tcb_cert_chain = cache_index
+            .iter()
+            .find(|ele| ele.url == url)
+            .map(|e| e.clone().tcb_cert_chain_encoded)
+            .unwrap_or_else(|| {
+                // cache miss, so create new cache entry
+                let mut new_cache_entry = CacheD {
+                    url: url.to_string(),
+                    filename: file_name.clone(),
+                    timestamp: Utc::now().to_string(),
+                    tcb_cert_chain_encoded: None,
+                };
+
+                let _ = self.fetch_and_write_data_sync(&mut new_cache_entry);
+                cache_index.push(new_cache_entry.clone());
+                new_cache_entry.tcb_cert_chain_encoded
+            })
+            // TODO: handle error
+            .unwrap()
+            .as_bytes()
+            .to_vec();
+
+        // write index to disk
+        fs::write(
+            &cache_index_path,
+            serde_json::to_string_pretty(&cache_index).unwrap(),
+        )
+        // TODO: handle error
+        .unwrap();
+
+        Ok(tcb_cert_chain)
     }
 
     async fn validate_and_update_cache(&self) -> Result<(), Box<dyn std::error::Error>> {
@@ -279,23 +231,12 @@ impl FsCACHE {
         for cach_data in &mut cache_index {
             let last_cached = cach_data.timestamp.parse::<DateTime<Utc>>()?;
             if Utc::now().signed_duration_since(last_cached) > Duration::days(1) {
-                println!("updating cache for {}", cach_data.filename);
-                let data = reqwest::get(&cach_data.url).await?.bytes().await?.to_vec();
-
-                let _ = tokio::fs::File::create(format!(
-                    "{}/{}",
-                    &self.detee_cache_dir, cach_data.filename
-                ))
-                .await?
-                .write(&data)
-                .await?;
-
-                cach_data.timestamp = Utc::now().to_string();
-
-                if cach_data.filename == *ROOT_CA_CRL_FILE_NAME {
-                    self.validate_crl(cach_data, ROOT_CA_FILE_NAME.to_string())
-                        .await?;
-                }
+                self.fetch_and_write_data(cach_data).await?;
+                // TODO: fix file name to hash
+                // if cach_data.filename == *ROOT_CA_CRL_FILE_NAME {
+                //     self.validate_crl(cach_data, ROOT_CA_FILE_NAME.to_string())
+                //         .await?;
+                // }
             }
         }
 
@@ -308,59 +249,29 @@ impl FsCACHE {
         Ok(())
     }
 
-    async fn validate_tcb_cert_chain(&self) -> Result<(), Box<dyn std::error::Error>> {
-        match serde_json::from_str::<TcbCertChain>(
-            &tokio::fs::read_to_string(format!(
-                "{}/{TCB_CERT_CHAIN_FILE_NAME}",
-                &self.detee_cache_dir
-            ))
-            .await
-            .unwrap_or_default(),
-        ) {
-            Ok(tcb_cache) => {
-                let last_tcb_cached = tcb_cache.timestamp.parse::<DateTime<Utc>>()?;
-                if Utc::now().signed_duration_since(last_tcb_cached) > Duration::days(1) {
-                    self.get_tcb_cert_chain().await?
-                }
-            }
-            _ => self.get_tcb_cert_chain().await?,
-        }
-        Ok(())
-    }
+    async fn fetch_and_write_data(
+        &self,
+        cache_data: &mut CacheD,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        println!("updating cache for {}", cache_data.url);
+        let web_res = reqwest::get(&cache_data.url).await?;
+        let headers = web_res.headers().clone();
+        let data = web_res.bytes().await?.to_vec();
 
-    async fn get_tcb_cert_chain(&self) -> Result<(), Box<dyn std::error::Error>> {
-        let url = format!("{TCB_INFO_PREFIX_URL}00A067110000");
-
-        // maybe we can update the  TCB_00A067110000.json file with its index
-        let headers = reqwest::get(&url).await?.headers().clone();
-        let cert_chain_header =
-            headers
-                .get("tcb-info-issuer-chain")
-                .ok_or(QvlError::ReqwestError(
-                    "could not find tcb-info-issuer-chain header".to_string(),
-                ))?;
-
-        let tcb_cert_chain_json = serde_json::to_string_pretty(&TcbCertChain {
-            tcb_cert_chain_encoded: cert_chain_header.clone().to_str().unwrap().to_string(),
-            timestamp: Utc::now().to_string(),
-            url: url.clone(),
-        })
-        .unwrap();
+        cache_data.tcb_cert_chain_encoded = headers
+            .get("tcb-info-issuer-chain")
+            .map(|chain| chain.to_str().unwrap_or_default().to_string());
 
         let _ = tokio::fs::File::create(format!(
-            "{}/{TCB_CERT_CHAIN_FILE_NAME}",
-            &self.detee_cache_dir
+            "{}/{}",
+            &self.detee_cache_dir,
+            url_into_cache_filename_hash(&cache_data.url)
         ))
-        .await
-        .map_err(|e| {
-            QvlError::IoError(format!("createing file : {TCB_CERT_CHAIN_FILE_NAME} - {e}"))
-        })?
-        .write(tcb_cert_chain_json.as_bytes())
-        .await
-        .map_err(|e| {
-            QvlError::IoError(format!("writing file : {TCB_CERT_CHAIN_FILE_NAME} - {e}"))
-        })?;
+        .await?
+        .write(&data)
+        .await?;
 
+        cache_data.timestamp = Utc::now().to_string();
         Ok(())
     }
 
@@ -436,7 +347,6 @@ impl FsCACHE {
 
     async fn fetch_url_and_save(&self, url: String) -> Result<(), Box<dyn std::error::Error>> {
         let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
-        let data = reqwest::get(&url).await?.bytes().await?.to_vec();
         let mut cache_index: Vec<CacheD> = serde_json::from_str(
             &tokio::fs::read_to_string(&cache_index_path)
                 .await
@@ -447,27 +357,24 @@ impl FsCACHE {
             vec![]
         });
 
-        let mut cach_index_data = CacheD {
-            url: url.to_string(),
-            filename: "".to_string(),
-            timestamp: Utc::now().to_string(),
-        };
+        let cach_data_index = cache_index
+            .iter()
+            .position(|cach_ele| cach_ele.url == url)
+            .unwrap_or_else(|| {
+                let new_cache_entry = CacheD {
+                    url: url.to_string(),
+                    filename: url_into_cache_filename_hash(&url),
+                    timestamp: Utc::now().to_string(),
+                    tcb_cert_chain_encoded: None,
+                };
+                cache_index.push(new_cache_entry);
+                cache_index.len() - 1
+            });
 
-        let file_name = url_into_cache_filename_hash(&url);
-
-        let _ = tokio::fs::File::create(format!("{}/{file_name}", &self.detee_cache_dir,))
-            .await?
-            .write(&data)
+        self.fetch_and_write_data(&mut cache_index[cach_data_index])
             .await?;
 
-        if let Some(cach_data) = cache_index.iter_mut().find(|cach_ele| cach_ele.url == url) {
-            cach_data.timestamp = Utc::now().to_string();
-            cach_data.filename = file_name;
-        } else {
-            cach_index_data.filename = file_name;
-            cache_index.push(cach_index_data);
-        }
-
+        // TODO: write it when dropping FsCACHE
         tokio::fs::write(
             &cache_index_path,
             serde_json::to_string_pretty(&cache_index).unwrap(),
