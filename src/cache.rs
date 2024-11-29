@@ -1,6 +1,7 @@
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::RefCell,
     fs::{self, File},
     io::Write,
     path::Path,
@@ -37,6 +38,7 @@ struct CacheD {
 
 pub struct FsCACHE {
     detee_cache_dir: String,
+    cache_index: RefCell<Vec<CacheD>>,
     // TODO: try to remove Mutex
     cache_index_async: Mutex<Vec<CacheD>>,
 }
@@ -52,16 +54,17 @@ impl Default for FsCACHE {
         if !Path::new(&cache_index_path).exists() {
             let _ = fs::create_dir_all(&detee_cache_dir);
         }
+        let cache_index_data = serde_json::from_str::<Vec<CacheD>>(
+            &fs::read_to_string(cache_index_path).unwrap_or_default(),
+        )
+        .unwrap_or_else(|_| vec![]);
 
-        let cache_index_async = Mutex::new(
-            serde_json::from_str::<Vec<CacheD>>(
-                &fs::read_to_string(cache_index_path).unwrap_or_default(),
-            )
-            .unwrap_or_else(|_| vec![]),
-        );
+        let cache_index = RefCell::new(cache_index_data.clone());
+        let cache_index_async = Mutex::new(cache_index_data);
 
         Self {
             detee_cache_dir,
+            cache_index,
             cache_index_async,
         }
     }
@@ -77,6 +80,17 @@ impl FsCACHE {
             serde_json::to_string_pretty(&cache_index).unwrap_or_default(),
         )
         .await?;
+        Ok(())
+    }
+
+    fn write_to_disk_sync(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
+        let cache_index = self.cache_index.borrow().clone();
+        println!("writing to disk");
+        std::fs::write(
+            &cache_index_path,
+            serde_json::to_string_pretty(&cache_index).unwrap_or_default(),
+        )?;
         Ok(())
     }
 }
@@ -111,15 +125,8 @@ impl FsCACHE {
     }
 
     fn cache_miss(&self, url: &str) -> Result<Vec<u8>, QvlError> {
-        let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
-        let cache_json_str = fs::read_to_string(&cache_index_path).unwrap_or_default();
-        let mut cache_index: Vec<CacheD> =
-            serde_json::from_str(&cache_json_str).unwrap_or_else(|_| {
-                let _ = fs::create_dir_all(&self.detee_cache_dir);
-                vec![]
-            });
-
         let file_name = url_into_cache_filename_hash(url);
+        let mut cache_index = self.cache_index.borrow_mut();
 
         let cach_data_index = cache_index
             .iter()
@@ -138,13 +145,8 @@ impl FsCACHE {
 
         let data = self.fetch_and_write_data_sync(&mut cache_index[cach_data_index])?;
 
-        fs::write(
-            &cache_index_path,
-            serde_json::to_string_pretty(&cache_index).unwrap_or_default(),
-        )
-        .map_err(|e| {
-            QvlError::IoError(format!("writing index to disk: {CACHE_INDEX_FILE} - {e}"))
-        })?;
+        drop(cache_index);
+        let _foo = self.write_to_disk_sync();
 
         Ok(data)
     }
@@ -176,24 +178,16 @@ impl FsCACHE {
 
         Ok(data)
     }
-}
 
-impl FsCACHE {
     fn get_header_by_url(&self, url: String) -> Result<Vec<u8>, QvlError> {
-        let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
-        let cache_json_str = fs::read_to_string(&cache_index_path).unwrap_or_default();
-        let mut cache_index: Vec<CacheD> =
-            serde_json::from_str(&cache_json_str).unwrap_or_else(|_| {
-                let _ = fs::create_dir_all(&self.detee_cache_dir);
-                vec![]
-            });
+        let mut cache_index = self.cache_index.borrow_mut();
 
         let file_name = url_into_cache_filename_hash(&url);
 
         let tcb_cert_chain = cache_index
             .iter()
             .find(|ele| ele.url == url)
-            .map(|e| e.clone().tcb_cert_chain_encoded)
+            .map(|e| e.tcb_cert_chain_encoded.clone())
             .unwrap_or_else(|| {
                 // cache miss, so create new cache entry
                 let mut new_cache_entry = CacheD {
@@ -211,16 +205,15 @@ impl FsCACHE {
             .as_bytes()
             .to_vec();
 
-        // write index to disk
-        fs::write(
-            &cache_index_path,
-            serde_json::to_string_pretty(&cache_index).unwrap_or_default(),
-        )
-        .map_err(|e| QvlError::IoError(e.to_string()))?;
+        drop(cache_index);
+
+        let _foo = self.write_to_disk_sync();
 
         Ok(tcb_cert_chain)
     }
+}
 
+impl FsCACHE {
     async fn validate_and_update_cache(&self) -> Result<(), Box<dyn std::error::Error>> {
         let mut cache_index = self.cache_index_async.lock().await;
 
@@ -267,7 +260,6 @@ impl FsCACHE {
         &self,
         cache_data: &mut CacheD,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        println!("updating cache for {}", cache_data.url);
         let web_res = reqwest::get(&cache_data.url).await?;
         let headers = web_res.headers().clone();
         let data = web_res.bytes().await?.to_vec();
