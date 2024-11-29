@@ -52,6 +52,7 @@ impl Default for FsCACHE {
         let cache_index_path = format!("{detee_cache_dir}/{CACHE_INDEX_FILE}");
 
         if !Path::new(&cache_index_path).exists() {
+            log::info!("cache dir not found, creating cache dir");
             let _ = fs::create_dir_all(&detee_cache_dir);
         }
         let cache_index_data = serde_json::from_str::<Vec<CacheD>>(
@@ -74,7 +75,7 @@ impl FsCACHE {
     async fn write_to_disk(&self) -> Result<(), Box<dyn std::error::Error>> {
         let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
         let cache_index = self.cache_index_async.lock().await.clone();
-        println!("writing to disk");
+        log::info!("writing to disk");
         tokio::fs::write(
             &cache_index_path,
             serde_json::to_string_pretty(&cache_index).unwrap_or_default(),
@@ -86,7 +87,7 @@ impl FsCACHE {
     fn write_to_disk_sync(&self) -> Result<(), Box<dyn std::error::Error>> {
         let cache_index_path = format!("{}/{CACHE_INDEX_FILE}", &self.detee_cache_dir);
         let cache_index = self.cache_index.borrow().clone();
-        println!("writing to disk");
+        log::info!("writing to disk");
         std::fs::write(
             &cache_index_path,
             serde_json::to_string_pretty(&cache_index).unwrap_or_default(),
@@ -125,6 +126,7 @@ impl FsCACHE {
     }
 
     fn cache_miss(&self, url: &str) -> Result<Vec<u8>, QvlError> {
+        log::info!("cache miss for url: {}", url);
         let file_name = url_into_cache_filename_hash(url);
         let mut cache_index = self.cache_index.borrow_mut();
 
@@ -132,6 +134,7 @@ impl FsCACHE {
             .iter()
             .position(|cach_ele| cach_ele.url == url)
             .unwrap_or_else(|| {
+                log::info!("creating new cache entry for url: {}", url);
                 let new_cache_entry = CacheD {
                     url: url.to_string(),
                     filename: file_name.clone(),
@@ -143,6 +146,8 @@ impl FsCACHE {
                 cache_index.len() - 1
             });
 
+        log::debug!(" cache index: {:?}", cache_index[cach_data_index]);
+
         let data = self.fetch_and_write_data_sync(&mut cache_index[cach_data_index])?;
 
         drop(cache_index);
@@ -153,14 +158,15 @@ impl FsCACHE {
 
     fn fetch_and_write_data_sync(&self, cache_data: &mut CacheD) -> Result<Vec<u8>, QvlError> {
         let url = cache_data.url.as_str();
-        let mut res = ureq::get(url)
-            .call()
-            .map_err(|e| QvlError::Ureq(format!("fetching data by url: {url} - {e}")))?;
+        let mut res = ureq::get(url).call().map_err(|e| {
+            log::error!("error while fetching data by url: {url} - {e}");
+            QvlError::Ureq(format!("fetching data by url: {url} - {e}"))
+        })?;
 
-        let data = res
-            .body_mut()
-            .read_to_vec()
-            .map_err(|e| QvlError::Ureq(format!("reading response body to vec: {e}")))?;
+        let data = res.body_mut().read_to_vec().map_err(|e| {
+            log::error!("error while reading response body to vec: {url} - {e}");
+            QvlError::Ureq(format!("reading response body to vec: {e}"))
+        })?;
 
         let cert_chain_header = res
             .headers()
@@ -172,9 +178,15 @@ impl FsCACHE {
         let file_name = url_into_cache_filename_hash(url);
 
         let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
-            .map_err(|e| QvlError::IoError(format!("createing file : {file_name} - {e}")))?
+            .map_err(|e| {
+                log::error!("error while creating file : {file_name} - {e}");
+                QvlError::IoError(format!("createing file : {file_name} - {e}"))
+            })?
             .write(&data)
-            .map_err(|e| QvlError::IoError(format!("writing to file: {file_name} - {e}")))?;
+            .map_err(|e| {
+                log::error!("error while writing to file: {file_name} - {e}");
+                QvlError::IoError(format!("writing to file: {file_name} - {e}"))
+            })?;
 
         Ok(data)
     }
@@ -189,7 +201,7 @@ impl FsCACHE {
             .find(|ele| ele.url == url)
             .map(|e| e.tcb_cert_chain_encoded.clone())
             .unwrap_or_else(|| {
-                // cache miss, so create new cache entry
+                log::info!("cache miss creating new cache entry for url: {}", url);
                 let mut new_cache_entry = CacheD {
                     url: url.to_string(),
                     filename: file_name.clone(),
@@ -201,7 +213,10 @@ impl FsCACHE {
                 cache_index.push(new_cache_entry.clone());
                 new_cache_entry.tcb_cert_chain_encoded
             })
-            .ok_or(QvlError::Ureq("couldn't find tcb cert chain".to_string()))?
+            .ok_or_else(|| {
+                log::error!("couldn't find tcb cert chain in http header for url: {url}");
+                QvlError::Ureq("couldn't find tcb cert chain".to_string())
+            })?
             .as_bytes()
             .to_vec();
 
@@ -217,7 +232,7 @@ impl FsCACHE {
     async fn validate_and_update_cache(&self) -> Result<(), Box<dyn std::error::Error>> {
         let mut cache_index = self.cache_index_async.lock().await;
 
-        println!("validate_and_update_cache");
+        log::info!("validate and update caches");
 
         let (mut expired_caches, root_ca_cache_data) = cache_index.iter_mut().fold(
             (Vec::new(), None),
@@ -234,6 +249,8 @@ impl FsCACHE {
                 (expired, root_ca)
             },
         );
+
+        log::info!("found {} expired caches", expired_caches.len());
 
         futures::future::try_join_all(
             expired_caches
@@ -260,6 +277,7 @@ impl FsCACHE {
         &self,
         cache_data: &mut CacheD,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        log::info!("fetching data for url: {}", cache_data.url);
         let web_res = reqwest::get(&cache_data.url).await?;
         let headers = web_res.headers().clone();
         let data = web_res.bytes().await?.to_vec();
@@ -285,6 +303,7 @@ impl FsCACHE {
         crl_cache_data: &mut CacheD,
         root_ca_cache_data: &mut CacheD,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        log::info!("validating crl");
         let crl_data = tokio::fs::read(format!(
             "{}/{}",
             &self.detee_cache_dir,
@@ -319,6 +338,7 @@ impl FsCACHE {
     }
 
     async fn fetch_all_files(&self) -> Result<(), Box<dyn std::error::Error>> {
+        log::info!("fetching all files from the internet");
         let tcb_json_fetch_urls = self.fetch_all_tcb_json_url().await?;
         let mut fetch_urls = vec![
             ROOT_CA_URL.to_owned(),
@@ -351,6 +371,7 @@ impl FsCACHE {
     }
 
     async fn fetch_all_tcb_json_url(&self) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+        log::info!("fetching FMSPC list");
         #[derive(Deserialize, Debug)]
         struct FmspcWithPlatform {
             fmspc: String,
