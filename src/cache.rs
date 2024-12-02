@@ -120,7 +120,7 @@ impl FsCACHE {
         match fs::read(format!(
             "{}/{}",
             &self.detee_cache_dir,
-            url_into_cache_filename_hash(url)
+            url_into_filename(url)
         )) {
             Ok(data) => Ok(data),
             _ => self.cache_miss(url),
@@ -129,7 +129,7 @@ impl FsCACHE {
 
     fn cache_miss(&self, url: &str) -> Result<Vec<u8>, QvlError> {
         log::info!("cache miss for url: {}", url);
-        let file_name = url_into_cache_filename_hash(url);
+        let file_name = url_into_filename(url);
         let mut cache_index = self.cache_index.borrow_mut();
 
         let cach_data_index = cache_index
@@ -177,7 +177,7 @@ impl FsCACHE {
 
         cache_data.tcb_cert_chain_encoded = cert_chain_header;
 
-        let file_name = url_into_cache_filename_hash(url);
+        let file_name = url_into_filename(url);
 
         let _ = File::create(format!("{}/{file_name}", &self.detee_cache_dir))
             .map_err(|e| {
@@ -196,7 +196,7 @@ impl FsCACHE {
     fn get_header_by_url(&self, url: String) -> Result<Vec<u8>, QvlError> {
         let mut cache_index = self.cache_index.borrow_mut();
 
-        let file_name = url_into_cache_filename_hash(&url);
+        let file_name = url_into_filename(&url);
 
         let tcb_cert_chain = cache_index
             .iter()
@@ -288,7 +288,7 @@ impl FsCACHE {
             .get("tcb-info-issuer-chain")
             .map(|chain| chain.to_str().unwrap_or_default().to_string());
 
-        let file_name = url_into_cache_filename_hash(&cache_data.url);
+        let file_name = url_into_filename(&cache_data.url);
 
         let _ = tokio::fs::File::create(format!("{}/{}", &self.detee_cache_dir, file_name))
             .await?
@@ -309,7 +309,7 @@ impl FsCACHE {
         let crl_data = tokio::fs::read(format!(
             "{}/{}",
             &self.detee_cache_dir,
-            url_into_cache_filename_hash(&crl_cache_data.url)
+            url_into_filename(&crl_cache_data.url)
         ))
         .await?;
 
@@ -318,7 +318,7 @@ impl FsCACHE {
         let root_ca_path = format!(
             "{}/{}",
             &self.detee_cache_dir,
-            url_into_cache_filename_hash(&root_ca_cache_data.url)
+            url_into_filename(&root_ca_cache_data.url)
         );
         let root_ca_data = tokio::fs::read(&root_ca_path).await?;
 
@@ -389,6 +389,6 @@ impl FsCACHE {
     }
 }
 
-fn url_into_cache_filename_hash(url: &str) -> String {
+fn url_into_filename(url: &str) -> String {
     XxHash64::oneshot(0, url.as_bytes()).to_string()
 }
