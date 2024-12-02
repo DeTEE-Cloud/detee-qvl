@@ -138,3 +138,36 @@ async fn test_async_init() -> Result<(), Box<dyn std::error::Error>> {
 
     Ok(())
 }
+
+#[tokio::test]
+async fn async_init_saves_all_cache_index() -> Result<(), Box<dyn std::error::Error>> {
+    use detee_qvl::cache::FsCACHE;
+    FsCACHE::default().init().await?;
+
+    let home = home::home_dir().unwrap().to_string_lossy().into_owned();
+    let cache_path = home + "/.detee/cache/cached.json";
+    let cache_index_str = std::fs::read_to_string(cache_path).unwrap();
+    let cache_data = serde_json::from_str::<Vec<serde_json::Value>>(&cache_index_str).unwrap();
+
+    assert!(cache_data.len() >= 47);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn async_init_saves_cache_index_on_custom_path() -> Result<(), Box<dyn std::error::Error>> {
+    std::env::set_var("DETEE_DIR", "./tests/temp");
+
+    use detee_qvl::cache::FsCACHE;
+    FsCACHE::default().init().await?;
+
+    let cache_path = "./tests/temp/cache/cached.json";
+    let cache_index_str = std::fs::read_to_string(cache_path).unwrap();
+    let cache_data = serde_json::from_str::<Vec<serde_json::Value>>(&cache_index_str).unwrap();
+
+    assert!(cache_data.len() >= 47);
+
+    let _ = std::fs::remove_dir_all("./tests/temp");
+
+    Ok(())
+}

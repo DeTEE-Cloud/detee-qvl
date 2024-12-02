@@ -13,6 +13,8 @@ use ureq;
 
 use crate::error::QvlError;
 
+const DETEE_DIR_ENV_NAME: &str = "DETEE_DIR";
+
 pub const ROOT_CA_URL: &str = "https://certificates.trustedservices.intel.com/Intel_SGX_Provisioning_Certification_RootCA.pem";
 pub const ROOT_CRL_URL: &str = "https://certificates.trustedservices.intel.com/IntelSGXRootCA.der";
 pub const QE_IDENT_URL: &str =
@@ -46,7 +48,7 @@ pub struct FsCACHE {
 impl Default for FsCACHE {
     fn default() -> Self {
         let home = home::home_dir().unwrap().to_string_lossy().into_owned();
-        let detee_dir = std::env::var("DETEE_DIR").unwrap_or(format!("{home}/.detee"));
+        let detee_dir = std::env::var(DETEE_DIR_ENV_NAME).unwrap_or(format!("{home}/.detee"));
         let detee_cache_dir = format!("{detee_dir}/{CACHE_DIR}");
 
         let cache_index_path = format!("{detee_cache_dir}/{CACHE_INDEX_FILE}");
