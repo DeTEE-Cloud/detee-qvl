@@ -16,3 +16,21 @@ Optionally if you want to use the debug version of the library:
 QVL_LIB=/path/to/SGX-TDX-DCAP-QuoteVerificationLibrary/Src/build/Debug/out/lib
 DYLD_LIBRARY_PATH="$QVL_LIB" RUSTFLAGS="-L $QVL_LIB" cargo test
 ```
+
+
+## Caching Mechanism
+
+The library uses a caching system to optimize performance when verifying Intel SGX quotes. By default, cache files are stored in `~/.detee/cache`.
+
+### Customizing Cache Directory
+
+You can specify a custom cache directory using the `DETEE_DIR` environment variable:
+
+```bash
+export DETEE_DIR=/path/to/your/custom/cache
+```
+
+You can dynamically set the cache directory while runtime
+```rust
+std::env::set_var("DETEE_DIR", "/home/ubuntu/.cache/qvl_cache");
+```
