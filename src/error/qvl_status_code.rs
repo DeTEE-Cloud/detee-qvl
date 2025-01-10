@@ -529,4 +529,22 @@ impl Display for QvlStatus {
     }
 }
 
+impl QvlStatus {
+    pub fn is_ok(&self) -> bool {
+        matches!(self, Self::StatusOk)
+    }
+
+    pub fn is_negligible(&self) -> bool {
+        matches!(
+            self,
+            QvlStatus::StatusOk
+                | QvlStatus::TcbConfigurationNeeded
+                | QvlStatus::TcbOutOfDate
+                | QvlStatus::TcbOutOfDateConfigurationNeeded
+                | QvlStatus::TcbSwHardeningNeeded
+                | QvlStatus::TcbConfigurationAndSwHardeningNeeded
+        )
+    }
+}
+
 impl Error for QvlStatus {}

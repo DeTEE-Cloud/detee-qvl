@@ -40,13 +40,19 @@ pub fn verify_quote(quote: &[u8]) -> Result<QvlStatus, QvlError> {
 
     let qe_identity_json = fetch_qe_identity()?;
 
-    verify_quote_internal(
+    let verify_result = verify_quote_internal(
         quote,
         pem_pck_cert,
         intermediate_crl,
         tcb_info_json,
         qe_identity_json,
-    )
+    )?;
+
+    if verify_result.is_negligible() {
+        Ok(verify_result)
+    } else {
+        Err(QvlError::QvlStatus(verify_result))
+    }
 }
 pub fn get_version() -> String {
     get_version_internal()
