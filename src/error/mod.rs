@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::ffi::NulError;
 use std::fmt::Display;
 use std::str::Utf8Error;
 
@@ -9,7 +10,7 @@ use x509_parser::error::X509Error;
 
 #[derive(Debug, Clone)]
 pub enum QvlError {
-    CStringError(String),
+    CStringError(NulError),
     QvlStatus(QvlStatus),
     OtherError(String),
     UnknownError,
@@ -53,5 +54,11 @@ impl From<reqwest::Error> for QvlError {
 impl From<Utf8Error> for QvlError {
     fn from(value: Utf8Error) -> Self {
         QvlError::Utf8Error(value)
+    }
+}
+
+impl From<NulError> for QvlError {
+    fn from(value: NulError) -> Self {
+        QvlError::CStringError(value)
     }
 }

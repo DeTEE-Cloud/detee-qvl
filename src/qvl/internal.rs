@@ -15,7 +15,7 @@ use crate::bindings::{
 };
 
 pub fn get_fmspc_internal(pem_pck_cert: String, mut fmspc: Fmspc) -> Result<Fmspc, QvlError> {
-    let c_cert = CString::new(pem_pck_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_cert = CString::new(pem_pck_cert)?;
     let ret = unsafe { sgxAttestationGetFmspc(c_cert.as_ptr(), fmspc.as_mut_ptr()) };
     match ret {
         0 => Ok(fmspc),
@@ -29,18 +29,14 @@ pub fn verify_quote_internal(
     intermediate_crl: String,
     tcb_info_json: String,
     qe_identity_json: String,
-) -> Result<(), QvlError> {
+) -> Result<QvlStatus, QvlError> {
     let quote_size = quote.len() as u32;
-    let c_cert = CString::new(pem_pck_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
-    let c_inter_cert =
-        CString::new(intermediate_crl).map_err(|e| QvlError::CStringError(e.to_string()))?;
-    let c_tcb_info =
-        CString::new(tcb_info_json).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_cert = CString::new(pem_pck_cert)?;
+    let c_inter_cert = CString::new(intermediate_crl)?;
+    let c_tcb_info = CString::new(tcb_info_json)?;
+    let c_qe_ident = CString::new(qe_identity_json)?;
 
-    let c_qe_ident =
-        CString::new(qe_identity_json).map_err(|e| QvlError::CStringError(e.to_string()))?;
-
-    let ret = unsafe {
+    let return_status = unsafe {
         sgxAttestationVerifyQuote(
             quote.as_ptr(),
             quote_size,
@@ -51,10 +47,7 @@ pub fn verify_quote_internal(
         )
     };
 
-    match ret {
-        0 | 82 => Ok(()), // STATUS_OK | STATUS_TCB_SW_HARDENING_NEEDED
-        _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
-    }
+    Ok(QvlStatus::from(return_status))
 }
 
 pub fn enclave_version_internal() -> String {
@@ -127,18 +120,16 @@ pub fn verify_pck_cert_internal(
     ca_root_cert: String,
     exp_check_date: u128,
 ) -> Result<(), QvlError> {
-    let c_cert_chain =
-        CString::new(pem_cert_chain).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_cert_chain = CString::new(pem_cert_chain)?;
 
     let c_strings_crl: Vec<CString> = crls
         .iter()
-        .map(|s| CString::new(s.as_str()).map_err(|e| QvlError::CStringError(e.to_string())))
+        .map(|s| CString::new(s.as_str()).map_err(QvlError::CStringError))
         .collect::<Result<Vec<CString>, QvlError>>()?;
 
     let c_crl: Vec<*const c_char> = c_strings_crl.iter().map(|s| s.as_ptr()).collect();
 
-    let c_root_ca_cert =
-        CString::new(ca_root_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_root_ca_cert = CString::new(ca_root_cert)?;
 
     let ret = unsafe {
         sgxAttestationVerifyPCKCertificate(
@@ -161,14 +152,11 @@ pub fn verify_tcb_info_internal(
     root_ca_crl: String,
     pem_root_ca_cert: String,
 ) -> Result<(), QvlError> {
-    let c_tcb_info = CString::new(tcb_info).map_err(|e| QvlError::CStringError(e.to_string()))?;
-    let c_pem_tcb_cert_chain =
-        CString::new(pem_tcb_cert_chain).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_tcb_info = CString::new(tcb_info)?;
+    let c_pem_tcb_cert_chain = CString::new(pem_tcb_cert_chain)?;
 
-    let c_root_ca_crl =
-        CString::new(root_ca_crl).map_err(|e| QvlError::CStringError(e.to_string()))?;
-    let c_root_cert =
-        CString::new(pem_root_ca_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_root_ca_crl = CString::new(root_ca_crl)?;
+    let c_root_cert = CString::new(pem_root_ca_cert)?;
 
     let exp_check_date = 0u128; // optional for sw mode
 
@@ -194,14 +182,10 @@ pub fn verify_enclave_identity_internal(
     root_ca_crl: String,
     root_ca_cert: String,
 ) -> Result<(), QvlError> {
-    let c_pem_tcb_cert_chain =
-        CString::new(pem_tcb_cert_chain).map_err(|e| QvlError::CStringError(e.to_string()))?;
-    let c_enc_ident =
-        CString::new(enc_identity).map_err(|e| QvlError::CStringError(e.to_string()))?;
-    let c_root_ca_crl =
-        CString::new(root_ca_crl).map_err(|e| QvlError::CStringError(e.to_string()))?;
-    let c_root_cert =
-        CString::new(root_ca_cert).map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_pem_tcb_cert_chain = CString::new(pem_tcb_cert_chain)?;
+    let c_enc_ident = CString::new(enc_identity)?;
+    let c_root_ca_crl = CString::new(root_ca_crl)?;
+    let c_root_cert = CString::new(root_ca_cert)?;
 
     let exp_check_date = 0u128; // optional for sw mode
 
@@ -226,11 +210,9 @@ pub fn verify_pck_revokation_list_internal(
     pem_ca_cert_chain: String,
     pem_trusted_root_ca_cert: String,
 ) -> Result<(), QvlError> {
-    let c_crl = CString::new(crl).map_err(|e| QvlError::CStringError(e.to_string()))?;
-    let c_pem_ca_cert_chain =
-        CString::new(pem_ca_cert_chain).map_err(|e| QvlError::CStringError(e.to_string()))?;
-    let c_pem_trusted_root_ca_cert = CString::new(pem_trusted_root_ca_cert)
-        .map_err(|e| QvlError::CStringError(e.to_string()))?;
+    let c_crl = CString::new(crl)?;
+    let c_pem_ca_cert_chain = CString::new(pem_ca_cert_chain)?;
+    let c_pem_trusted_root_ca_cert = CString::new(pem_trusted_root_ca_cert)?;
 
     let ret = unsafe {
         sgxAttestationVerifyPCKRevocationList(

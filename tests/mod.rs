@@ -40,6 +40,7 @@ fn verify_quote_test() {
 
     let result = detee_qvl::verify_quote(quote.as_slice());
     assert!(result.is_ok());
+    assert_eq!(result.unwrap(), detee_qvl::QvlStatus::TcbSwHardeningNeeded);
 }
 
 #[test]

@@ -12,7 +12,7 @@ pub mod internal {
 
 pub use internal::{Fmspc, QECertificationData, QuotingEnclaveCertDataType};
 
-use error::QvlError;
+pub use error::{QvlError, QvlStatus};
 use internal::{
     enclave_version_internal, get_fmspc_internal, get_version_internal, qe_cert_data_internal,
     qe_data_size_internal, verify_enclave_identity_internal, verify_pck_cert_internal,
@@ -29,7 +29,7 @@ pub fn get_fmspc(pem_pck_cert: String) -> Result<Fmspc, QvlError> {
     get_fmspc_internal(pem_pck_cert, fmspc)
 }
 
-pub fn verify_quote(quote: &[u8]) -> Result<(), QvlError> {
+pub fn verify_quote(quote: &[u8]) -> Result<QvlStatus, QvlError> {
     let certs = split_certs_from_blob(quote)?;
 
     let pem_pck_cert = certs[0].clone();

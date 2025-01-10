@@ -1,7 +1,9 @@
 use std::{error::Error, fmt::Display};
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
 pub enum QvlStatus {
+    StatusOk = 0,
     UnsupportedCertFormat = 1,
     SgxRootCaMissing = 2,
     SgxRootCaInvalid = 3,
@@ -96,6 +98,7 @@ pub enum QvlStatus {
 impl From<u32> for QvlStatus {
     fn from(value: u32) -> Self {
         match value {
+            0 => QvlStatus::StatusOk,
             1 => QvlStatus::UnsupportedCertFormat,
             2 => QvlStatus::SgxRootCaMissing,
             3 => QvlStatus::SgxRootCaInvalid,
@@ -192,6 +195,9 @@ impl From<u32> for QvlStatus {
 impl Display for QvlStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            QvlStatus::StatusOk => {
+                write!(f, "Status Ok (code: {})", *self as u32)
+            }
             QvlStatus::UnsupportedCertFormat => {
                 write!(f, "Unsupported certificate format (code: {})", *self as u32)
             }
