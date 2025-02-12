@@ -538,9 +538,6 @@ impl QvlStatus {
         matches!(
             self,
             QvlStatus::StatusOk
-                | QvlStatus::TcbConfigurationNeeded
-                | QvlStatus::TcbOutOfDate
-                | QvlStatus::TcbOutOfDateConfigurationNeeded
                 | QvlStatus::TcbSwHardeningNeeded
                 | QvlStatus::TcbConfigurationAndSwHardeningNeeded
         )
