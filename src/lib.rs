@@ -4,7 +4,7 @@ pub mod utils;
 
 pub mod cache;
 
-use dcap_rs::types::TcbStatus;
+pub use dcap_rs::types::TcbStatus;
 use internal::verify_quote_internal;
 use sgx_pck_extension::extension::SgxPckExtension;
 
