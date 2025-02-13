@@ -9,7 +9,7 @@ use x509_parser::{
 use crate::cache::{fetch_data, fetch_tcb_cert_chain_from_header, ROOT_CA_DER_URL};
 use crate::{error::QvlError, Fmspc};
 
-use crate::cache::{QE_IDENT_URL, ROOT_CA_URL, ROOT_CRL_URL, TCB_INFO_PREFIX_URL};
+use crate::cache::{QE_IDENT_URL, ROOT_CRL_URL, TCB_INFO_PREFIX_URL};
 
 pub fn parse_quote_from_x509_cert(certificate_data: Vec<u8>) -> Result<Vec<u8>, QvlError> {
     let certificate = parse_x509_certificate(&certificate_data)
@@ -136,11 +136,6 @@ pub fn fetch_qe_identity() -> Result<String, QvlError> {
     let resp = String::from_utf8(fetch_data(QE_IDENT_URL)?).unwrap();
 
     Ok(resp)
-}
-
-pub fn fetch_root_ca_cert() -> Result<String, QvlError> {
-    let ca_cert = String::from_utf8(fetch_data(ROOT_CA_URL)?).unwrap();
-    Ok(ca_cert)
 }
 
 pub fn fetch_root_ca_cert_der() -> Result<Vec<u8>, QvlError> {

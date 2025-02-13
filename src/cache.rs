@@ -15,7 +15,6 @@ use crate::error::QvlError;
 
 const DETEE_DIR_ENV_NAME: &str = "DETEE_DIR";
 
-pub const ROOT_CA_URL: &str = "https://certificates.trustedservices.intel.com/Intel_SGX_Provisioning_Certification_RootCA.pem";
 pub const ROOT_CA_DER_URL: &str =
     "https://certificates.trustedservices.intel.com/Intel_SGX_Provisioning_Certification_RootCA.cer";
 pub const ROOT_CRL_URL: &str = "https://certificates.trustedservices.intel.com/IntelSGXRootCA.der";
@@ -249,7 +248,7 @@ impl FsCACHE {
                     .unwrap_or_default();
                 if Utc::now().signed_duration_since(last_cached) > Duration::days(1) {
                     expired.push(cache_data);
-                } else if cache_data.url == *ROOT_CA_URL {
+                } else if cache_data.url == *ROOT_CA_DER_URL {
                     root_ca = Some(cache_data);
                 }
                 (expired, root_ca)
@@ -290,6 +289,7 @@ impl FsCACHE {
 
         cache_data.tcb_cert_chain_encoded = headers
             .get("tcb-info-issuer-chain")
+            .or_else(|| headers.get("SGX-TCB-Info-Issuer-Chain"))
             .map(|chain| chain.to_str().unwrap_or_default().to_string());
 
         let file_name = url_into_filename(&cache_data.url);
@@ -347,7 +347,7 @@ impl FsCACHE {
         log::info!("fetching all files from the internet");
         let tcb_json_fetch_urls = self.fetch_all_tcb_json_url().await?;
         let mut fetch_urls = vec![
-            ROOT_CA_URL.to_owned(),
+            ROOT_CA_DER_URL.to_owned(),
             ROOT_CRL_URL.to_owned(),
             QE_IDENT_URL.to_owned(),
             PCK_CRL_URL.to_owned(),
