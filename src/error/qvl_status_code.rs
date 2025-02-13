@@ -1,5 +1,7 @@
 use std::{error::Error, fmt::Display};
 
+// TODO: change status code to match new dcap library
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum QvlStatus {

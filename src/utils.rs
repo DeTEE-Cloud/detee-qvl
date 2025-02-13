@@ -6,7 +6,7 @@ use x509_parser::{
     prelude::{DistributionPointName, GeneralName, ParsedExtension},
 };
 
-use crate::cache::{fetch_data, fetch_tcb_cert_chain_from_header};
+use crate::cache::{fetch_data, fetch_tcb_cert_chain_from_header, ROOT_CA_DER_URL};
 use crate::{error::QvlError, Fmspc};
 
 use crate::cache::{QE_IDENT_URL, ROOT_CA_URL, ROOT_CRL_URL, TCB_INFO_PREFIX_URL};
@@ -117,7 +117,7 @@ fn build_fmspc_url(fmspc: [u8; 6]) -> String {
     format!("{}{}", TCB_INFO_PREFIX_URL, hex_string)
 }
 
-pub fn fetch_crl_der_from_cert(cert_pem_str: String) -> Result<String, QvlError> {
+pub fn fetch_crl_der_hex_from_cert(cert_pem_str: String) -> Result<String, QvlError> {
     let url = parse_crl(cert_pem_str)?;
     let resp = fetch_data(&url[0])?;
     let hex_string: String = resp
@@ -125,6 +125,11 @@ pub fn fetch_crl_der_from_cert(cert_pem_str: String) -> Result<String, QvlError>
         .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));
 
     Ok(hex_string)
+}
+
+pub fn fetch_crl_der_from_cert(cert_pem_str: String) -> Result<Vec<u8>, QvlError> {
+    let url = parse_crl(cert_pem_str)?;
+    fetch_data(&url[0])
 }
 
 pub fn fetch_qe_identity() -> Result<String, QvlError> {
@@ -138,6 +143,11 @@ pub fn fetch_root_ca_cert() -> Result<String, QvlError> {
     Ok(ca_cert)
 }
 
+pub fn fetch_root_ca_cert_der() -> Result<Vec<u8>, QvlError> {
+    let ca_cert = fetch_data(ROOT_CA_DER_URL)?;
+    Ok(ca_cert)
+}
+
 pub fn fetch_root_ca_crl_der_hex() -> Result<String, QvlError> {
     let resp = fetch_data(ROOT_CRL_URL)?;
     let hex_string: String = resp
@@ -145,4 +155,8 @@ pub fn fetch_root_ca_crl_der_hex() -> Result<String, QvlError> {
         .fold(String::new(), |acc, byte| acc + &format!("{:02X}", byte));
 
     Ok(hex_string)
+}
+
+pub fn fetch_root_ca_crl_der() -> Result<Vec<u8>, QvlError> {
+    fetch_data(ROOT_CRL_URL)
 }

@@ -1,14 +1,18 @@
+use chrono::Utc;
+use dcap_rs::types::quotes::version_3::QuoteV3;
+use dcap_rs::types::{collaterals::IntelCollateral, TcbStatus};
+use dcap_rs::utils::quotes::version_3::verify_quote_dcapv3;
+
 use crate::error::{QvlError, QvlStatus};
-use crate::Fmspc;
+
+/*
 use std::ffi::{c_char, CStr, CString};
+use std::io::Read;
 use std::os::unix::raw::time_t;
-
 use crate::internal::{QECertificationData, QuotingEnclaveCertDataType};
-
 use crate::bindings::{
-    sgxAttestationGetFmspc, sgxAttestationGetQECertificationData,
-    sgxAttestationGetQECertificationDataSize, sgxAttestationGetVersion,
-    sgxAttestationLoggerSetCustomField, sgxAttestationLoggerSetup,
+    sgxAttestationGetFmspc, sgxAttestationGetQECertificationData,sgxAttestationGetQECertificationDataSize,
+    sgxAttestationGetVersion, sgxAttestationLoggerSetCustomField, sgxAttestationLoggerSetup,
     sgxAttestationVerifyEnclaveIdentity, sgxAttestationVerifyPCKCertificate,
     sgxAttestationVerifyPCKRevocationList, sgxAttestationVerifyQuote, sgxAttestationVerifyTCBInfo,
     sgxEnclaveAttestationGetVersion,
@@ -22,14 +26,19 @@ pub fn get_fmspc_internal(pem_pck_cert: String, mut fmspc: Fmspc) -> Result<Fmsp
         _ => Err(QvlError::QvlStatus(QvlStatus::from(ret))),
     }
 }
+ */
 
 pub fn verify_quote_internal(
     quote: &[u8],
-    pem_pck_cert: String,
-    intermediate_crl: String,
+    // pem_pck_cert: String,
+    der_intermediate_crl: Vec<u8>,
     tcb_info_json: String,
     qe_identity_json: String,
+    pem_tcb_cert_chain: String,
+    der_root_ca_cert: Vec<u8>,
+    der_root_ca_crl: Vec<u8>,
 ) -> Result<QvlStatus, QvlError> {
+    /*
     let quote_size = quote.len() as u32;
     let c_cert = CString::new(pem_pck_cert)?;
     let c_inter_cert = CString::new(intermediate_crl)?;
@@ -46,10 +55,35 @@ pub fn verify_quote_internal(
             c_qe_ident.as_ptr(),
         )
     };
+     */
 
-    Ok(QvlStatus::from(return_status))
+    let mut collaterals = IntelCollateral::new();
+    collaterals.set_tcbinfo_bytes(tcb_info_json.as_bytes());
+    collaterals.set_qeidentity_bytes(qe_identity_json.as_bytes());
+    collaterals.set_intel_root_ca_der(der_root_ca_cert.as_slice());
+    collaterals.set_sgx_tcb_signing_pem(pem_tcb_cert_chain.as_bytes());
+    collaterals.set_sgx_intel_root_ca_crl_der(der_root_ca_crl.as_slice());
+    collaterals.set_sgx_processor_crl_der(der_intermediate_crl.as_slice());
+
+    let dcap_quote = QuoteV3::from_bytes(quote);
+    let now = Utc::now().timestamp() as u64;
+    let verified_output = verify_quote_dcapv3(&dcap_quote, &collaterals, now);
+    let tcb_status = verified_output.tcb_status;
+
+    // TODO: fix return type
+    if !matches!(
+        tcb_status,
+        TcbStatus::OK
+            | TcbStatus::TcbSwHardeningNeeded
+            | TcbStatus::TcbConfigurationAndSwHardeningNeeded
+    ) {
+        return Err(QvlError::QvlStatus(QvlStatus::from(tcb_status as u32)));
+    }
+
+    Ok(QvlStatus::from(0))
 }
 
+/*
 pub fn enclave_version_internal() -> String {
     let mut buff_version = vec![0u8; 5];
     unsafe {
@@ -258,3 +292,4 @@ pub fn logging_custom_field(key: &str, value: &str) {
 
     unsafe { sgxAttestationLoggerSetCustomField(c_key.as_ptr(), c_value.as_ptr()) }
 }
+ */

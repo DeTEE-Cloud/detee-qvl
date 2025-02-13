@@ -22,6 +22,7 @@ pub enum QvlError {
     CertificateChainError(String),
     IoError(String),
     Ureq(String),
+    PckExtensionError(String),
 }
 
 impl Display for QvlError {
@@ -39,6 +40,7 @@ impl Display for QvlError {
             Self::CertificateChainError(err) => write!(f, "QvlError: CertificateChainError({err})"),
             Self::IoError(err) => write!(f, "QvlError: IoError({err})"),
             Self::Ureq(err) => write!(f, "QvlError: Ureq({err})"),
+            Self::PckExtensionError(err) => write!(f, "QvlError: PckExtensionError({err})"),
         }
     }
 }

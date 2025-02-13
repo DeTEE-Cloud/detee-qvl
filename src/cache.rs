@@ -16,11 +16,14 @@ use crate::error::QvlError;
 const DETEE_DIR_ENV_NAME: &str = "DETEE_DIR";
 
 pub const ROOT_CA_URL: &str = "https://certificates.trustedservices.intel.com/Intel_SGX_Provisioning_Certification_RootCA.pem";
+pub const ROOT_CA_DER_URL: &str =
+    "https://certificates.trustedservices.intel.com/Intel_SGX_Provisioning_Certification_RootCA.cer";
 pub const ROOT_CRL_URL: &str = "https://certificates.trustedservices.intel.com/IntelSGXRootCA.der";
 pub const QE_IDENT_URL: &str =
     "https://api.trustedservices.intel.com/sgx/certification/v4/qe/identity";
 pub const TCB_INFO_PREFIX_URL: &str =
-    "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=";
+    // "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=";
+    "https://api.trustedservices.intel.com/sgx/certification/v3/tcb?fmspc=";
 
 pub const PCK_CRL_URL: &str =
     "https://api.trustedservices.intel.com/sgx/certification/v4/pckcrl?ca=processor&encoding=der";
@@ -173,6 +176,7 @@ impl FsCACHE {
         let cert_chain_header = res
             .headers()
             .get("tcb-info-issuer-chain")
+            .or_else(|| res.headers().get("SGX-TCB-Info-Issuer-Chain"))
             .map(|chain| chain.to_str().unwrap_or_default().to_string());
 
         cache_data.tcb_cert_chain_encoded = cert_chain_header;

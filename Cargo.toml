@@ -17,3 +17,5 @@ futures = "0.3.31"
 ureq = {version = "3.0.0-rc2", features = ["rustls"]}
 twox-hash = "2.0.1"
 log = "0.4.22"
+sgx_pck_extension = "0.1.1"
+dcap-rs = { git = "https://github.com/automata-network/dcap-rs.git" }

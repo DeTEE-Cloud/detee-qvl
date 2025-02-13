@@ -5,6 +5,9 @@ pub mod utils;
 
 pub mod cache;
 
+use internal::verify_quote_internal;
+use sgx_pck_extension::extension::SgxPckExtension;
+
 pub mod internal {
     pub use crate::qvl::internal::*;
     pub use crate::qvl::{Fmspc, QECertificationData, QuotingEnclaveCertDataType};
@@ -13,39 +16,51 @@ pub mod internal {
 pub use internal::{Fmspc, QECertificationData, QuotingEnclaveCertDataType};
 
 pub use error::{QvlError, QvlStatus};
+/*
 use internal::{
-    enclave_version_internal, get_fmspc_internal, get_version_internal, qe_cert_data_internal,
-    qe_data_size_internal, verify_enclave_identity_internal, verify_pck_cert_internal,
+    enclave_version_internal,get_version_internal, qe_cert_data_internal,qe_data_size_internal, verify_enclave_identity_internal, verify_pck_cert_internal,
     verify_pck_revokation_list_internal, verify_quote_internal, verify_tcb_info_internal,
 };
+use utils::{fetch_crl_der_hex_from_cert, fetch_root_ca_cert };
+ */
 
 use utils::{
-    fetch_crl_der_from_cert, fetch_qe_identity, fetch_root_ca_cert, fetch_tcb_cert_chain,
-    fetch_tcb_info_from_fmspc, split_certs_from_blob,
+    fetch_crl_der_from_cert, fetch_qe_identity, fetch_root_ca_cert_der, fetch_root_ca_crl_der,
+    fetch_tcb_cert_chain, fetch_tcb_info_from_fmspc, split_certs_from_blob,
 };
 
 pub fn get_fmspc(pem_pck_cert: String) -> Result<Fmspc, QvlError> {
-    let fmspc = Fmspc::default();
-    get_fmspc_internal(pem_pck_cert, fmspc)
+    let fmspc = SgxPckExtension::from_pem_certificate(pem_pck_cert.as_bytes())
+        .map_err(|e| QvlError::PckExtensionError(e.to_string()))?
+        .fmspc;
+    Ok(Fmspc::from(fmspc))
 }
 
 pub fn verify_quote(quote: &[u8]) -> Result<QvlStatus, QvlError> {
     let certs = split_certs_from_blob(quote)?;
 
     let pem_pck_cert = certs[0].clone();
-    let intermediate_crl = fetch_crl_der_from_cert(pem_pck_cert.clone())?;
+    let der_intermediate_crl = fetch_crl_der_from_cert(pem_pck_cert.clone())?;
 
     let fmspc = get_fmspc(pem_pck_cert.clone())?;
     let tcb_info_json = fetch_tcb_info_from_fmspc(fmspc)?;
 
     let qe_identity_json = fetch_qe_identity()?;
 
+    let pem_tcb_cert_chain = fetch_tcb_cert_chain(fmspc)?;
+    let der_root_ca_cert = fetch_root_ca_cert_der()?;
+
+    let der_root_ca_crl = fetch_root_ca_crl_der()?;
+
     let verify_result = verify_quote_internal(
         quote,
-        pem_pck_cert,
-        intermediate_crl,
+        // pem_pck_cert,
+        der_intermediate_crl,
         tcb_info_json,
         qe_identity_json,
+        pem_tcb_cert_chain,
+        der_root_ca_cert,
+        der_root_ca_crl,
     )?;
 
     if verify_result.is_negligible() {
@@ -54,6 +69,8 @@ pub fn verify_quote(quote: &[u8]) -> Result<QvlStatus, QvlError> {
         Err(QvlError::QvlStatus(verify_result))
     }
 }
+/*
+
 pub fn get_version() -> String {
     get_version_internal()
 }
@@ -90,8 +107,8 @@ pub fn verify_pck_certificate(pem_cert_chain: String) -> Result<(), QvlError> {
         ));
     }
 
-    let pck_cert_crl = fetch_crl_der_from_cert(certs[0].clone())?;
-    let ca_crl = fetch_crl_der_from_cert(certs[2].clone())?;
+    let pck_cert_crl = fetch_crl_der_hex_from_cert(certs[0].clone())?;
+    let ca_crl = fetch_crl_der_hex_from_cert(certs[2].clone())?;
 
     let crls = [ca_crl, pck_cert_crl];
 
@@ -108,14 +125,14 @@ pub fn verify_tcb_info(pem_pck_cert: String) -> Result<(), QvlError> {
     let tcb_certs = split_certs_from_blob(pem_tcb_cert_chain.as_bytes())?;
     let pem_root_ca_cert = tcb_certs[1].clone();
 
-    let root_ca_crl = fetch_crl_der_from_cert(pem_root_ca_cert.clone())?;
+    let root_ca_crl = fetch_crl_der_hex_from_cert(pem_root_ca_cert.clone())?;
     verify_tcb_info_internal(tcb_info, pem_tcb_cert_chain, root_ca_crl, pem_root_ca_cert)
 }
 
 pub fn verify_enclave_identity(pem_tcb_cert_chain: String) -> Result<(), QvlError> {
     let enc_identity = fetch_qe_identity()?;
     let root_ca_cert = fetch_root_ca_cert()?;
-    let root_ca_crl = fetch_crl_der_from_cert(root_ca_cert.clone())?;
+    let root_ca_crl = fetch_crl_der_hex_from_cert(root_ca_cert.clone())?;
 
     verify_enclave_identity_internal(pem_tcb_cert_chain, enc_identity, root_ca_crl, root_ca_cert)
 }
@@ -127,3 +144,5 @@ pub fn verify_pck_revokation_list(
 ) -> Result<(), QvlError> {
     verify_pck_revokation_list_internal(crl, pem_ca_cert_chain, pem_trusted_root_ca_cert)
 }
+
+ */
