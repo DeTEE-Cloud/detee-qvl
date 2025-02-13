@@ -3,7 +3,7 @@ use dcap_rs::types::quotes::version_3::QuoteV3;
 use dcap_rs::types::{collaterals::IntelCollateral, TcbStatus};
 use dcap_rs::utils::quotes::version_3::verify_quote_dcapv3;
 
-use crate::error::{QvlError, QvlStatus};
+use crate::error::QvlError;
 
 pub fn verify_quote_internal(
     quote: &[u8],
@@ -13,7 +13,7 @@ pub fn verify_quote_internal(
     pem_tcb_cert_chain: String,
     der_intermediate_crl: Vec<u8>,
     der_root_ca_crl: Vec<u8>,
-) -> Result<QvlStatus, QvlError> {
+) -> Result<TcbStatus, QvlError> {
     let mut collaterals = IntelCollateral::new();
     collaterals.set_tcbinfo_bytes(tcb_info_json.as_bytes());
     collaterals.set_qeidentity_bytes(qe_identity_json.as_bytes());
@@ -27,15 +27,14 @@ pub fn verify_quote_internal(
     let verified_output = verify_quote_dcapv3(&dcap_quote, &collaterals, now);
     let tcb_status = verified_output.tcb_status;
 
-    // TODO: fix return type
     if !matches!(
         tcb_status,
         TcbStatus::OK
             | TcbStatus::TcbSwHardeningNeeded
             | TcbStatus::TcbConfigurationAndSwHardeningNeeded
     ) {
-        return Err(QvlError::QvlStatus(QvlStatus::from(tcb_status as u32)));
+        return Err(QvlError::TcbStatus(tcb_status));
     }
 
-    Ok(QvlStatus::from(0))
+    Ok(tcb_status)
 }

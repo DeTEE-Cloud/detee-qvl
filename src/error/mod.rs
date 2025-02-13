@@ -3,15 +3,13 @@ use std::ffi::NulError;
 use std::fmt::Display;
 use std::str::Utf8Error;
 
-mod qvl_status_code;
-
-pub use qvl_status_code::QvlStatus;
+use dcap_rs::types::TcbStatus;
 use x509_parser::error::X509Error;
 
 #[derive(Debug, Clone)]
 pub enum QvlError {
     CStringError(NulError),
-    QvlStatus(QvlStatus),
+    TcbStatus(TcbStatus),
     OtherError(String),
     UnknownError,
     Utf8Error(Utf8Error),
@@ -29,7 +27,7 @@ impl Display for QvlError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self {
             Self::CStringError(err) => write!(f, "QvlError: CStringError({err})"),
-            Self::QvlStatus(status) => write!(f, "QvlError: QvlStatus({status})"),
+            Self::TcbStatus(status) => write!(f, "QvlError: TcbStatus({:?})", status),
             Self::OtherError(err) => write!(f, "QvlError: OtherError({err})"),
             Self::UnknownError => write!(f, "QvlError: UnknownError"),
             Self::Utf8Error(err) => write!(f, "QvlError: Utf8Error({err})"),

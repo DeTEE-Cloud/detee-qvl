@@ -21,8 +21,8 @@ pub const ROOT_CRL_URL: &str = "https://certificates.trustedservices.intel.com/I
 pub const QE_IDENT_URL: &str =
     "https://api.trustedservices.intel.com/sgx/certification/v4/qe/identity";
 pub const TCB_INFO_PREFIX_URL: &str =
-    // "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=";
     "https://api.trustedservices.intel.com/sgx/certification/v3/tcb?fmspc=";
+// "https://api.trustedservices.intel.com/sgx/certification/v4/tcb?fmspc=";
 
 pub const PCK_CRL_URL: &str =
     "https://api.trustedservices.intel.com/sgx/certification/v4/pckcrl?ca=processor&encoding=der";

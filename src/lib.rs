@@ -4,6 +4,7 @@ pub mod utils;
 
 pub mod cache;
 
+use dcap_rs::types::TcbStatus;
 use internal::verify_quote_internal;
 use sgx_pck_extension::extension::SgxPckExtension;
 
@@ -14,7 +15,7 @@ pub mod internal {
 
 pub use internal::{Fmspc, QECertificationData, QuotingEnclaveCertDataType};
 
-pub use error::{QvlError, QvlStatus};
+pub use error::QvlError;
 
 use utils::{
     fetch_crl_der_from_cert, fetch_qe_identity, fetch_root_ca_cert_der, fetch_root_ca_crl_der,
@@ -28,7 +29,7 @@ pub fn get_fmspc(pem_pck_cert: String) -> Result<Fmspc, QvlError> {
     Ok(Fmspc::from(fmspc))
 }
 
-pub fn verify_quote(quote: &[u8]) -> Result<QvlStatus, QvlError> {
+pub fn verify_quote(quote: &[u8]) -> Result<TcbStatus, QvlError> {
     let certs = split_certs_from_blob(quote)?;
 
     let pem_pck_cert = certs[0].clone();
@@ -44,7 +45,7 @@ pub fn verify_quote(quote: &[u8]) -> Result<QvlStatus, QvlError> {
 
     let der_root_ca_crl = fetch_root_ca_crl_der()?;
 
-    let verify_result = verify_quote_internal(
+    verify_quote_internal(
         quote,
         tcb_info_json,
         qe_identity_json,
@@ -52,11 +53,5 @@ pub fn verify_quote(quote: &[u8]) -> Result<QvlStatus, QvlError> {
         pem_tcb_cert_chain,
         der_intermediate_crl,
         der_root_ca_crl,
-    )?;
-
-    if verify_result.is_negligible() {
-        Ok(verify_result)
-    } else {
-        Err(QvlError::QvlStatus(verify_result))
-    }
+    )
 }
