@@ -62,13 +62,13 @@ pub fn parse_crl(cert_pem_str: String) -> Result<Vec<String>, QvlError> {
 
     let exts = cert.extensions();
 
-    const CRL_OID: Oid = oid!(2.5.29 .31);
+    const CRL_OID: Oid = oid!(2.5.29.31);
 
     let crl_ext = exts
         .iter()
         .find(|ext| ext.oid == CRL_OID)
         .ok_or(QvlError::CrlExtension(
-            "could not find certificate revokation list".to_string(),
+            "could not find certificate revocation list".to_string(),
         ))?;
 
     match crl_ext.parsed_extension() {

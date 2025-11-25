@@ -6,15 +6,14 @@ edition = "2021"
 [dependencies]
 chrono = "0.4.38"
 home = "0.5.9"
-lazy_static = "1.5.0"
 reqwest = { version = "0.12.9", features = ["blocking", "json"] }
 serde = { version = "1.0.215", features = ["derive"] }
 serde_json = "1.0.132"
 url = "2.5.3"
-x509-parser = "0.16.0"
+x509-parser = "0.17.0"
 tokio = { version = "1.41.1", features = ["macros", "rt-multi-thread", "fs"] }
 futures = "0.3.31"
-ureq = {version = "3.0.0-rc2", features = ["rustls"]}
+ureq = {version = "3.0.5", features = ["rustls"]}
 twox-hash = "2.0.1"
 log = "0.4.22"
 sgx_pck_extension = "0.1.1"
